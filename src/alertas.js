@@ -14,6 +14,7 @@ const TIPOS = {
   codigo_recuperacion_fallido: 'Código de recuperación incorrecto',
   mantenimiento_solicitado: 'Mantenimiento solicitado',
   respaldo_restaurado: 'Respaldo restaurado',
+  ticket_anulado: 'Ticket anulado',
 };
 
 /**

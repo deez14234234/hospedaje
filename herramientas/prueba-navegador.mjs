@@ -126,8 +126,25 @@ await ev(`window.scrollTo(0, document.body.scrollHeight)`);
 await esperar(200);
 await foto('2-checkin');
 const resumen = await ev(`return document.querySelector('.res-cuerpo').textContent`);
+await ev(`window.print = () => {};`); // en la prueba no se abre el diálogo de impresión real
 await ev(`__boton('Registrar check-in').click();`);
 await esperarA(`location.hash === '#/tablero' && document.querySelectorAll('button.hab.ocupada').length === 1`, 'check-in registrado y habitación ocupada');
+// v1.1: se muestra el ticket numerado del check-in
+await esperarA(`document.querySelector('dialog[open] .tk-vista')`, 'ticket de check-in');
+const ticketIngreso = await ev(`return document.querySelector('.tk-numero').textContent`);
+await foto('3b-ticket-checkin');
+// Vista de impresión en 80 mm
+await ev(`__boton('Imprimir otra vez', document.querySelector('dialog[open]')).click();`);
+await cmd('Emulation.setEmulatedMedia', { media: 'print' });
+await cmd('Emulation.setDeviceMetricsOverride', { width: 420, height: 900, deviceScaleFactor: 1, mobile: false });
+await esperar(200);
+await foto('3c-ticket-impreso-80mm');
+await cmd('Emulation.setEmulatedMedia', { media: '' });
+await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+await esperar(1600);
+await ev(`__boton('Cerrar', document.querySelector('dialog[open]')).click();`);
+await esperarA(`!document.querySelector('dialog[open]')`, 'ticket cerrado');
+console.log('TICKET DE INGRESO:', ticketIngreso);
 await esperar(300);
 await foto('3-tablero-ocupada');
 
@@ -147,6 +164,13 @@ await esperarA(`document.querySelectorAll('dialog[open]').length === 2 && docume
 await foto('5-checkout');
 const saldo = await ev(`return document.querySelector('.saldo').textContent`);
 await ev(`const d = [...document.querySelectorAll('dialog[open]')].pop(); __boton('Confirmar check-out', d).click();`);
+// v1.1: ticket de salida
+await esperarA(`document.querySelector('dialog[open] .tk-vista')`, 'ticket de check-out');
+await esperar(200);
+await foto('5b-ticket-checkout');
+const ticketSalida = await ev(`return document.querySelector('.tk-numero').textContent`);
+console.log('TICKET DE SALIDA:', ticketSalida);
+await ev(`__boton('Cerrar', document.querySelector('dialog[open]')).click();`);
 await esperarA(`document.querySelectorAll('dialog[open]').length === 0 && document.querySelectorAll('button.hab.limpieza').length === 1`, 'check-out hecho y habitación en limpieza');
 
 // Pantalla de huéspedes

@@ -287,6 +287,35 @@ const migraciones = [
     };
     for (const [k, v] of Object.entries(valores)) insertar.run(k, v);
   },
+
+  // 7) v1.1 Fase 2: tickets numerados (correlativos, nunca se borran)
+  (db) => {
+    db.exec(`
+      CREATE TABLE tickets (
+        numero INTEGER PRIMARY KEY,         -- correlativo: 1, 2, 3... (sin saltos)
+        tipo TEXT NOT NULL CHECK (tipo IN ('checkin', 'checkout')),
+        estadia_id INTEGER NOT NULL REFERENCES estadias(id),
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        contenido TEXT NOT NULL,            -- JSON: lo que se imprimió (no cambia aunque cambien los datos)
+        anulado INTEGER NOT NULL DEFAULT 0,
+        anulado_por INTEGER REFERENCES usuarios(id),
+        anulado_fecha TEXT,
+        motivo_anulacion TEXT,
+        reimpresiones INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX ix_tickets_estadia ON tickets(estadia_id);
+      CREATE INDEX ix_tickets_fecha ON tickets(fecha);
+    `);
+    const insertar = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
+    const valores = {
+      ticket_formato: '80mm',          // '80mm' (ticketera) o 'a4' (impresora normal)
+      ticket_imprimir_auto: '1',       // abrir la impresión al terminar el check-in / check-out
+      ticket_encabezado: '',           // dirección, teléfono, RUC... (una línea por renglón)
+      ticket_pie: 'Gracias por su visita',
+    };
+    for (const [k, v] of Object.entries(valores)) insertar.run(k, v);
+  },
 ];
 
 /** Antes de actualizar la base de datos, guarda una copia completa (por si algo sale mal). */

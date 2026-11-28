@@ -313,3 +313,24 @@ El sistema guarda automáticamente como alerta:
 
 ### 12.6 Respaldo antes de cada actualización
 Cada vez que una versión nueva necesita cambiar la estructura de la base de datos, el sistema guarda antes una copia completa en `datos\antes-de-actualizar_vN_FECHA.db` (se guardan las últimas 10).
+
+### 12.7 Ticket numerado
+- Al terminar el **check-in** se muestra e imprime un **ticket de ingreso** (habitación, huésped, fechas, tarifa, adelanto, "Gracias por su visita").
+- Al terminar el **check-out**, un **ticket de salida** (noches, consumos, total, pagos y método).
+- Los números (**T-000001, T-000002…**) son **correlativos**: no se repiten ni se saltan, porque el número se asigna en la misma operación del check-in o check-out (si la operación falla, el número no se usa).
+- **Reimprimir:** en la ficha de la estadía, sección **Tickets** → abrir el ticket → **"Reimprimir (COPIA)"**. La copia lleva la palabra **COPIA** y queda en la bitácora.
+- **Anular:** solo el administrador, con motivo. El ticket queda marcado **ANULADO** (nunca se borra) y se crea una alerta. Si se anula un check-in, su ticket queda anulado automáticamente.
+- **Control:** en **Reportes → Tickets** el administrador ve todos los tickets del periodo, cuántos se anularon y reimprimieron, y el sistema confirma que **la numeración no tiene saltos**. Se puede exportar a Excel.
+- Es un **comprobante interno**: no es boleta ni factura de SUNAT.
+
+**Configuración (Configuración → Ticket):**
+- **Formato:** "Ticketera térmica de 80 mm" o "Impresora normal (hoja A4)".
+- **Imprimir automáticamente:** si está marcado, al terminar el check-in o check-out se abre la ventana de impresión.
+- **Encabezado** (dirección, teléfono, RUC) y **mensaje al pie**.
+
+**Para que la ticketera de 80 mm imprima bien:**
+1. Instale el driver de la ticketera y déjela como **impresora predeterminada** de Windows.
+2. La primera vez que imprima, en la ventana de impresión del navegador: elija la ticketera, en **Márgenes** elija **"Ninguno"** y desmarque **"Encabezados y pies de página"**. El navegador recuerda esta elección.
+3. (Opcional, para imprimir sin que aparezca la ventana) Cree un acceso directo de Microsoft Edge con esta dirección y úselo para abrir el sistema:
+   `"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --kiosk-printing http://localhost:3000`
+   Con `--kiosk-printing` el ticket sale directo por la impresora predeterminada.

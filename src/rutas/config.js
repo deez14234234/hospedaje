@@ -37,6 +37,13 @@ function carpeta(valor) {
 // Cada campo editable y cómo se valida
 const CAMPOS = {
   carpeta_respaldos: { nombre: 'Carpeta de respaldos', validar: carpeta },
+  ticket_formato: {
+    nombre: 'Formato del ticket',
+    validar: (v) => { if (!['80mm', 'a4'].includes(v)) throw new ErrorUsuario('Formato de ticket no válido.'); return v; },
+  },
+  ticket_imprimir_auto: { nombre: 'Imprimir ticket automáticamente', validar: (v) => (v === true || v === '1' || v === 'true' ? '1' : '0') },
+  ticket_encabezado: { nombre: 'Encabezado del ticket', validar: (v) => texto(v, 'Encabezado del ticket', { max: 300 }) || '' },
+  ticket_pie: { nombre: 'Pie del ticket', validar: (v) => texto(v, 'Pie del ticket', { max: 120 }) || 'Gracias por su visita' },
   hora_respaldo: { nombre: 'Hora del respaldo automático', validar: (v) => hora(v, 'Hora del respaldo automático') },
   respaldos_a_guardar: { nombre: 'Respaldos a guardar', validar: (v) => String(entero(v, 'Respaldos a guardar', { min: 1, max: 365 })) },
   nombre_hotel: { nombre: 'Nombre del hotel', validar: (v) => texto(v, 'Nombre del hotel', { requerido: true, max: 80 }) },

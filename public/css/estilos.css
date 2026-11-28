@@ -453,6 +453,32 @@ td.ruta { font-family: Consolas, "Courier New", monospace; font-size: .86rem; wo
 .direccion span { font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: .95rem; font-weight: 400; }
 
 /* =====================================================================
+   Ticket (80 mm o A4). Letra monoespaciada para que las columnas se alineen.
+   ===================================================================== */
+.ticket { font-family: Consolas, "Courier New", monospace; color: #000; background: #fff; line-height: 1.35; position: relative; }
+.ticket.mm80 { width: 72mm; font-size: 11.5px; padding: 2mm 0; }
+.ticket.a4 { width: 120mm; margin: 0 auto; font-size: 13.5px; }
+.tk-hotel { text-align: center; font-weight: 800; font-size: 1.35em; text-transform: uppercase; }
+.tk-centro { text-align: center; }
+.tk-titulo { text-align: center; font-weight: 700; letter-spacing: .05em; }
+.tk-numero { text-align: center; font-weight: 800; font-size: 1.3em; }
+.tk-linea { border-top: 1px dashed #000; margin: .45em 0; }
+.tk-fila { display: flex; justify-content: space-between; gap: .6em; }
+.tk-fila span:first-child { flex: 1; }
+.tk-fila span:last-child { text-align: right; white-space: nowrap; }
+.tk-negrita { font-weight: 700; }
+.tk-total { font-weight: 800; font-size: 1.2em; }
+.tk-pie { text-align: center; font-weight: 700; margin-top: .6em; }
+.tk-nota { text-align: center; font-size: .8em; margin-top: .3em; }
+.tk-copia { text-align: center; font-weight: 800; font-size: 1.15em; margin-bottom: .3em; }
+.tk-anulado { text-align: center; font-weight: 900; font-size: 1.6em; border: 3px solid #000; margin-bottom: .5em; letter-spacing: .15em; }
+.tk-vista { display: flex; justify-content: center; background: #f1f5f9; padding: 1rem; border-radius: var(--radio); overflow-x: auto; }
+.tk-vista .ticket { box-shadow: var(--sombra-alta); padding: 4mm; }
+.tickets-estadia { margin-top: 1.2rem; }
+.tickets-estadia h3 { margin-bottom: .5rem; }
+button.tachado { text-decoration: line-through; color: var(--suave); }
+
+/* =====================================================================
    Impresión: solo se imprime el contenido de #impresion
    ===================================================================== */
 #impresion { display: none; }

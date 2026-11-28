@@ -8,6 +8,7 @@ const REPORTES = [
   { id: 'ingresos', titulo: 'Ingresos', filtros: 'rango' },
   { id: 'actuales', titulo: 'Huéspedes actuales', filtros: 'ninguno' },
   { id: 'llegadas-salidas', titulo: 'Llegadas y salidas', filtros: 'dia' },
+  { id: 'tickets', titulo: 'Tickets', filtros: 'rango' },
 ];
 
 const pct = (x) => `${(x * 100).toLocaleString('es-PE', { maximumFractionDigits: 1 })}%`;

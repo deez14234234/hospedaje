@@ -297,4 +297,49 @@ function resumenHoy(db) {
   };
 }
 
-module.exports = { ocupacion, ingresos, actuales, movimientosDia, resumenHoy, claveGrupo, etiquetaGrupo };
+// ------------------------------------------------------------------
+// Tickets emitidos (auditoría: numeración sin saltos, anulados, reimpresiones)
+// ------------------------------------------------------------------
+function tickets(db, { desde, hasta }) {
+  const filas = db.prepare(`
+    SELECT t.numero, t.tipo, t.fecha, t.anulado, t.motivo_anulacion, t.reimpresiones, t.contenido, u.nombre AS usuario
+    FROM tickets t JOIN usuarios u ON u.id = t.usuario_id
+    WHERE t.fecha >= ? AND t.fecha <= ? ORDER BY t.numero`).all(`${desde} 00:00:00`, `${hasta} 23:59:59`);
+  const lista = filas.map((f) => {
+    const c = JSON.parse(f.contenido);
+    return {
+      numero: `T-${String(f.numero).padStart(6, '0')}`, n: f.numero, fecha: f.fecha,
+      tipo: f.tipo === 'checkin' ? 'Ingreso' : 'Salida', habitacion: c.habitacion, huesped: c.huesped,
+      monto: f.tipo === 'checkout' ? c.total : (c.adelanto ? c.adelanto.monto : 0),
+      usuario: f.usuario, estado: f.anulado ? `ANULADO: ${f.motivo_anulacion || ''}` : 'Válido', reimpresiones: f.reimpresiones,
+    };
+  });
+  // Verificación: los números del periodo deben ser seguidos
+  const saltos = [];
+  for (let i = 1; i < lista.length; i++) if (lista[i].n !== lista[i - 1].n + 1) saltos.push(`${lista[i - 1].numero} → ${lista[i].numero}`);
+  const anulados = lista.filter((x) => x.estado !== 'Válido').length;
+  return {
+    titulo: 'Tickets emitidos',
+    subtitulo: `${rangoTexto(desde, hasta)} · ${lista.length} ticket(s)`
+      + (lista.length ? ` · del ${lista[0].numero} al ${lista[lista.length - 1].numero}` : '')
+      + ` · ${anulados} anulado(s) · ${saltos.length ? `¡SALTOS EN LA NUMERACIÓN: ${saltos.join(', ')}!` : 'numeración sin saltos'}`,
+    tablas: [{
+      titulo: 'Tickets',
+      columnas: [
+        { clave: 'numero', titulo: 'N.º', tipo: 'texto' },
+        { clave: 'fecha', titulo: 'Fecha y hora', tipo: 'fechahora' },
+        { clave: 'tipo', titulo: 'Tipo', tipo: 'texto' },
+        { clave: 'habitacion', titulo: 'Hab.', tipo: 'texto' },
+        { clave: 'huesped', titulo: 'Huésped', tipo: 'texto' },
+        { clave: 'usuario', titulo: 'Atendió', tipo: 'texto' },
+        { clave: 'estado', titulo: 'Estado', tipo: 'texto' },
+        { clave: 'reimpresiones', titulo: 'Reimpresiones', tipo: 'entero' },
+        { clave: 'monto', titulo: 'Monto', tipo: 'soles' },
+      ],
+      filas: lista,
+      total: null,
+    }],
+  };
+}
+
+module.exports = { ocupacion, ingresos, actuales, movimientosDia, resumenHoy, tickets, claveGrupo, etiquetaGrupo };

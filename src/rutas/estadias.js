@@ -8,6 +8,7 @@ const { ahora, formatoFecha, formatoFechaHora } = require('../tiempo');
 const calculo = require('../calculo');
 const { guardarHuesped, estadiaActivaDe } = require('./huespedes');
 const { crearAlerta } = require('../alertas');
+const { crearTicket } = require('../tickets');
 
 const METODOS = { efectivo: 'Efectivo', yape: 'Yape', plin: 'Plin', tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
 const soles = (c) => `S/ ${(c / 100).toFixed(2)}`;
@@ -84,6 +85,7 @@ function rutasEstadias(db) {
       SELECT m.*, u.nombre AS usuario FROM estadia_movimientos m LEFT JOIN usuarios u ON u.id = m.usuario_id
       WHERE m.estadia_id = ? ORDER BY m.id`).all(e.id);
     e.pagado = pagadoDe(e.id);
+    e.tickets = db.prepare('SELECT numero, tipo, fecha, anulado, reimpresiones FROM tickets WHERE estadia_id = ? ORDER BY numero').all(e.id);
     e.tarifa_actual = e.tramos[e.tramos.length - 1].tarifa;
     e.noches_previstas = calculo.nochesPrevistas(e.noche_inicio, e.salida_prevista);
     if (e.estado === 'activa') {
@@ -188,7 +190,20 @@ function rutasEstadias(db) {
         + (adelanto ? ` · adelanto ${soles(adelanto.monto)} (${METODOS[adelanto.metodo]})` : '');
       insertarMov.run(eid, 'checkin', t, uid, txt, null);
       registrar(db, uid, 'checkin', txt);
-      return { id: eid, habitacion: hab.numero };
+
+      // Ticket de check-in (número correlativo dentro de la misma transacción)
+      const g = db.prepare('SELECT tipo_doc, num_doc FROM huespedes WHERE id = ?').get(huespedId);
+      const tipoHab = db.prepare('SELECT nombre FROM tipos_habitacion WHERE id = ?').get(hab.tipo_id).nombre;
+      const ticket = crearTicket(db, {
+        tipo: 'checkin', estadiaId: eid, usuarioId: uid, usuarioNombre: req.usuario.nombre,
+        contenido: {
+          habitacion: hab.numero, tipo_habitacion: tipoHab, huesped: nombre, documento: `${g.tipo_doc} ${g.num_doc}`,
+          personas, entrada: t, salida_prevista: salidaPrevista, noches_previstas: noches,
+          tarifa: hab.precio, estimado: noches * hab.precio,
+          adelanto: adelanto ? { monto: adelanto.monto, metodo: METODOS[adelanto.metodo], referencia: adelanto.referencia } : null,
+        },
+      });
+      return { id: eid, habitacion: hab.numero, ticket };
     });
     res.json({ ok: true, ...resultado });
   }));
@@ -288,7 +303,7 @@ function rutasEstadias(db) {
       throw new ErrorUsuario('No hay saldo pendiente: no ingrese pagos.');
     }
 
-    transaccion(db, () => {
+    const ticket = transaccion(db, () => {
       for (const p of pagos) {
         if (pendiente > 0) insertarPago.run(e.id, t, req.usuario.id, p.monto, p.metodo, 'pago', p.referencia);
         else insertarPago.run(e.id, t, req.usuario.id, -p.monto, p.metodo, 'devolucion', p.referencia);
@@ -326,8 +341,24 @@ function rutasEstadias(db) {
           usuarioId: req.usuario.id, habitacionId: e.habitacion_id, estadiaId: e.id,
         });
       }
+
+      // Ticket de check-out con el detalle completo
+      const g = db.prepare('SELECT tipo_doc, num_doc FROM huespedes WHERE id = ?').get(e.huesped_id);
+      const todosPagos = db.prepare('SELECT fecha, concepto, metodo, monto, referencia FROM pagos WHERE estadia_id = ? AND anulado = 0 ORDER BY id').all(e.id);
+      return crearTicket(db, {
+        tipo: 'checkout', estadiaId: e.id, usuarioId: req.usuario.id, usuarioNombre: req.usuario.nombre,
+        contenido: {
+          habitacion: e.habitacion, huesped: e.huesped, documento: `${g.tipo_doc} ${g.num_doc}`, personas: e.personas,
+          entrada: e.entrada, salida: t, noches: liq.noches,
+          detalle: liq.detalle.map((d) => ({ habitacion: d.habitacion, noches: d.noches, tarifa: d.tarifa, subtotal: d.subtotal })),
+          consumos: [],
+          total_calculado: liq.total, ajuste, total,
+          pagos: todosPagos.map((p) => ({ ...p, metodo: METODOS[p.metodo] })),
+          pagado: todosPagos.reduce((s, p) => s + p.monto, 0),
+        },
+      });
     });
-    res.json({ ok: true, habitacion: e.habitacion });
+    res.json({ ok: true, habitacion: e.habitacion, ticket });
   }));
 
   // ---------- Anular check-in (solo admin) ----------
@@ -342,6 +373,9 @@ function rutasEstadias(db) {
       db.prepare("UPDATE estadias SET estado = 'anulada', salida = ?, motivo_anulacion = ?, usuario_salida = ? WHERE id = ?")
         .run(t, motivo, req.usuario.id, e.id);
       ponerEstadoHab.run('disponible', t, e.habitacion_id);
+      // Sus tickets quedan como ANULADO (nunca se borran)
+      db.prepare('UPDATE tickets SET anulado = 1, anulado_por = ?, anulado_fecha = ?, motivo_anulacion = ? WHERE estadia_id = ? AND anulado = 0')
+        .run(req.usuario.id, t, `Check-in anulado: ${motivo}`, e.id);
       const txt = `Habitación ${e.habitacion} · ${e.huesped} (entrada ${formatoFechaHora(e.entrada)})`
         + (pagos.length ? ` · se anularon ${pagos.length} pago(s) por ${soles(pagos.reduce((s, p) => s + p.monto, 0))}` : '');
       insertarMov.run(e.id, 'anulacion', t, req.usuario.id, txt, motivo);

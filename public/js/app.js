@@ -36,6 +36,7 @@ async function iniciar() {
     estado.hotel = yo.hotel || 'Hotel';
     estado.reglas = yo.reglas || estado.reglas;
     estado.codigoPendiente = !!yo.codigo_pendiente;
+    estado.ticket = yo.ticket || { formato: '80mm', auto: true };
     document.title = `Recepción · ${estado.hotel}`;
   } catch {
     estado.usuario = null;

@@ -1,6 +1,7 @@
 // Configuración general, respaldos y datos de red (solo admin).
 import { h, api, aviso, campo, datosForm, fechaHora, llenar } from '../util.js';
 import { regenerarCodigo } from './recuperacion.js';
+import { estado } from '../estado.js';
 
 const kb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
@@ -75,11 +76,30 @@ export async function vistaConfig() {
         'Los más antiguos se borran solos.')),
   ], async (d) => { await api('PUT', '/api/config', d); aviso('Configuración de respaldos guardada.'); cargarRespaldos(); }, 'Guardar');
 
+  const confTicket = formulario([
+    h('div', { class: 'fila' },
+      campo('Formato del ticket', h('select', { name: 'ticket_formato', value: c.ticket_formato || '80mm' },
+        h('option', { value: '80mm' }, 'Ticketera térmica de 80 mm'),
+        h('option', { value: 'a4' }, 'Impresora normal (hoja A4)')),
+        'Elija según la impresora de la recepción.'),
+      h('div', {}, h('label', { class: 'check', style: { marginTop: '1.8rem' } },
+        h('input', { type: 'checkbox', name: 'ticket_imprimir_auto', checked: c.ticket_imprimir_auto !== '0' }),
+        'Abrir la impresión automáticamente al terminar el check-in y el check-out'))),
+    campo('Encabezado (dirección, teléfono, RUC…)', h('textarea', { name: 'ticket_encabezado', maxlength: 300, value: c.ticket_encabezado || '', placeholder: 'Av. Principal 123 – Cusco\nTel. 984 000 000' }),
+      'Una línea por renglón. Aparece debajo del nombre del hotel.'),
+    campo('Mensaje al pie', h('input', { name: 'ticket_pie', maxlength: 120, value: c.ticket_pie || 'Gracias por su visita' })),
+  ], async (d) => {
+    await api('PUT', '/api/config', d);
+    estado.ticket = { formato: d.ticket_formato, auto: !!d.ticket_imprimir_auto };
+    aviso('Configuración del ticket guardada.');
+  }, 'Guardar');
+
   await cargarRespaldos();
 
   return h('div', { class: 'config' },
     h('div', { class: 'encabezado' }, h('h1', {}, 'Configuración')),
     h('section', { class: 'panel' }, h('h2', {}, 'General'), general),
+    h('section', { class: 'panel' }, h('h2', {}, 'Ticket'), confTicket),
     h('section', { class: 'panel' }, h('h2', {}, 'Respaldos'), zonaRespaldos, h('h3', {}, 'Opciones de respaldo'), confRespaldos),
     h('section', { class: 'panel' },
       h('h2', {}, 'Código de recuperación'),

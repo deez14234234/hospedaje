@@ -4,6 +4,7 @@ import {
 } from '../util.js';
 import { estado } from '../estado.js';
 import { formHuesped, buscadorHuesped } from '../componentes/huesped.js';
+import { mostrarTicket } from '../componentes/ticket.js';
 
 /** Título de paso con número en círculo. */
 function paso(n, texto, nota) {
@@ -146,6 +147,7 @@ export async function vistaCheckin({ params }) {
       const r = await api('POST', '/api/estadias', datos);
       aviso(`Check-in registrado: habitación ${r.habitacion}.`);
       location.hash = '#/tablero';
+      if (r.ticket) mostrarTicket(r.ticket, { imprimirYa: estado.ticket?.auto !== false });
     } catch (e) {
       error.textContent = e.message;
       if (e.estado && /ocupada|limpieza|mantenimiento/.test(e.message)) {

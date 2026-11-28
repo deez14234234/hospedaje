@@ -3,8 +3,9 @@ import {
   h, api, aviso, ventana, campo, soles, fecha, fechaHora, fechaLarga, sumarDias, diasEntre,
   selectMetodo, aCentimos, confirmar, METODOS, llenar,
 } from '../util.js';
-import { esAdmin } from '../estado.js';
+import { estado, esAdmin } from '../estado.js';
 import { solicitarMantenimiento } from './tablero.js';
+import { mostrarTicket } from '../componentes/ticket.js';
 import { TIPOS_DOC } from '../componentes/huesped.js';
 
 const TIPOS_MOV = {
@@ -64,6 +65,13 @@ export async function abrirEstadia(id, alCambiar = () => {}) {
         h('button', { type: 'button', onclick: () => solicitarMantenimiento({ id: e.habitacion_id, numero: e.habitacion }) }, '🔧 Reportar un problema (solicitar mantenimiento)'),
         esAdmin() ? h('button', { type: 'button', class: 'peligro', onclick: async () => { if (await anular(e)) hecho(cerrar); } }, 'Anular check-in (registro equivocado)') : null,
       ) : null,
+
+      e.tickets && e.tickets.length ? h('div', { class: 'tickets-estadia' },
+        h('h3', {}, 'Tickets'),
+        h('div', { class: 'botones' }, e.tickets.map((t) => h('button', {
+          type: 'button', class: `chico ${t.anulado ? 'tachado' : ''}`,
+          onclick: () => mostrarTicket(t.numero, { alCambiar: () => reabrir(cerrar) }),
+        }, `🧾 T-${String(t.numero).padStart(6, '0')} · ${t.tipo === 'checkin' ? 'Ingreso' : 'Salida'}${t.anulado ? ' (ANULADO)' : ''}`)))) : null,
 
       h('details', { class: 'historial' },
         h('summary', {}, `Pagos (${e.pagos.length}) e historial (${e.movimientos.length})`),
@@ -272,8 +280,9 @@ async function checkout(e) {
         pagos: filasPago.map((f) => ({ metodo: f.met.value, monto: f.m.value, referencia: f.ref.value })),
         autorizacion: necesitaAutorizacion() ? { usuario: authUsuario.value.trim(), clave: authClave.value } : undefined,
       };
+      let resultado;
       try {
-        await api('POST', `/api/estadias/${e.id}/checkout`, cuerpo);
+        resultado = await api('POST', `/api/estadias/${e.id}/checkout`, cuerpo);
       } catch (err) {
         if (err.datos && err.datos.requiereAutorizacion) { authClave.value = ''; zonaAutorizacion.hidden = false; }
         if (err.estado === 409 && err.datos && err.datos.liquidacion) {
@@ -284,6 +293,7 @@ async function checkout(e) {
         throw err;
       }
       aviso(`Check-out hecho. La habitación ${e.habitacion} pasó a limpieza.`);
+      if (resultado && resultado.ticket) setTimeout(() => mostrarTicket(resultado.ticket, { imprimirYa: estado.ticket?.auto !== false }), 50);
       return true;
     },
   });

@@ -225,6 +225,7 @@ export async function descargar(url) {
 
 /** Imprime solo el contenido indicado (por ejemplo, un cierre de caja). */
 export function imprimir(contenido) {
+  document.querySelectorAll('#impresion, #estilo-pagina').forEach((x) => x.remove()); // restos de una impresión anterior
   const zona = h('div', { id: 'impresion' }, contenido);
   document.body.append(zona);
   document.body.classList.add('imprimiendo');
