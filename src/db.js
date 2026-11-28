@@ -1,0 +1,270 @@
+// Base de datos SQLite (incluida en Node, no requiere instalar nada).
+// Las "migraciones" crean o actualizan las tablas. Cada fase del proyecto agrega las suyas.
+
+const fs = require('fs');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+const bcrypt = require('bcryptjs');
+const { ahora } = require('./tiempo');
+
+const RUTA_POR_DEFECTO = path.join(__dirname, '..', 'datos', 'hotel.db');
+
+const CONFIG_INICIAL = {
+  nombre_hotel: 'Hotel',
+  hora_checkout: '12:00',       // hora de salida (corte de noches)
+  tolerancia_minutos: '30',     // minutos de tolerancia después de la hora de salida
+  hora_madrugada: '06:00',      // si entra antes de esta hora, cuenta como la noche anterior
+  carpeta_respaldos: '',        // carpeta para respaldos (USB, disco externo...)
+  hora_respaldo: '23:00',       // hora del respaldo automático diario
+  respaldos_a_guardar: '30',
+};
+
+const migraciones = [
+  // 1) Fase 1: usuarios, sesiones, bitácora y configuración
+  (db) => {
+    db.exec(`
+      CREATE TABLE usuarios (
+        id INTEGER PRIMARY KEY,
+        usuario TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        nombre TEXT NOT NULL,
+        clave_hash TEXT NOT NULL,
+        rol TEXT NOT NULL CHECK (rol IN ('admin', 'recepcion')),
+        activo INTEGER NOT NULL DEFAULT 1,
+        debe_cambiar_clave INTEGER NOT NULL DEFAULT 0,
+        creado TEXT NOT NULL,
+        ultimo_ingreso TEXT
+      );
+
+      CREATE TABLE sesiones (
+        token_hash TEXT PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        creada TEXT NOT NULL,
+        expira INTEGER NOT NULL
+      );
+
+      CREATE TABLE bitacora (
+        id INTEGER PRIMARY KEY,
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER REFERENCES usuarios(id),
+        accion TEXT NOT NULL,
+        detalle TEXT,
+        motivo TEXT
+      );
+      CREATE INDEX ix_bitacora_fecha ON bitacora(fecha);
+
+      CREATE TABLE config (
+        clave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL
+      );
+    `);
+
+    const insertar = db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?)');
+    for (const [k, v] of Object.entries(CONFIG_INICIAL)) insertar.run(k, v);
+
+    // Administrador por defecto: usuario "admin", contraseña "admin". Debe cambiarla al primer ingreso.
+    db.prepare(`INSERT INTO usuarios (usuario, nombre, clave_hash, rol, debe_cambiar_clave, creado)
+                VALUES ('admin', 'Administrador', ?, 'admin', 1, ?)`)
+      .run(bcrypt.hashSync('admin', 10), ahora());
+    db.prepare(`INSERT INTO bitacora (fecha, usuario_id, accion, detalle) VALUES (?, NULL, 'sistema', ?)`)
+      .run(ahora(), 'Base de datos creada. Usuario admin por defecto.');
+  },
+
+  // 2) Fase 2: tipos de habitación y habitaciones. Precios en céntimos (6000 = S/ 60.00).
+  (db) => {
+    db.exec(`
+      CREATE TABLE tipos_habitacion (
+        id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        descripcion TEXT,
+        capacidad INTEGER NOT NULL CHECK (capacidad >= 1),
+        precio INTEGER NOT NULL CHECK (precio >= 0),
+        activo INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE habitaciones (
+        id INTEGER PRIMARY KEY,
+        numero TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        piso INTEGER NOT NULL,
+        tipo_id INTEGER NOT NULL REFERENCES tipos_habitacion(id),
+        capacidad INTEGER NOT NULL CHECK (capacidad >= 1),
+        precio INTEGER NOT NULL CHECK (precio >= 0),
+        estado TEXT NOT NULL DEFAULT 'disponible'
+          CHECK (estado IN ('disponible', 'ocupada', 'limpieza', 'mantenimiento')),
+        nota_estado TEXT,
+        estado_desde TEXT NOT NULL,
+        activa INTEGER NOT NULL DEFAULT 1,
+        notas TEXT
+      );
+    `);
+
+    const tipo = db.prepare('INSERT INTO tipos_habitacion (nombre, descripcion, capacidad, precio) VALUES (?, ?, ?, ?)');
+    const simple = tipo.run('Simple', '1 cama, armario, banca', 1, 6000).lastInsertRowid;
+    const doble = tipo.run('Doble', '2 camas', 2, 9000).lastInsertRowid;
+    const matri = tipo.run('Matrimonial', '1 cama de 2 plazas', 2, 8000).lastInsertRowid;
+
+    const hab = db.prepare(`INSERT INTO habitaciones (numero, piso, tipo_id, capacidad, precio, estado_desde)
+                            VALUES (?, 1, ?, ?, ?, ?)`);
+    const t = ahora();
+    for (let n = 101; n <= 122; n++) {
+      if (n <= 112) hab.run(String(n), simple, 1, 6000, t);
+      else if (n <= 120) hab.run(String(n), doble, 2, 9000, t);
+      else hab.run(String(n), matri, 2, 8000, t);
+    }
+  },
+
+  // 3) Fase 3: huéspedes, estadías (check-in / check-out), historial y pagos.
+  (db) => {
+    db.exec(`
+      CREATE TABLE huespedes (
+        id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL,
+        nombre_busqueda TEXT NOT NULL,          -- nombre sin tildes y en minúsculas, para buscar
+        tipo_doc TEXT NOT NULL CHECK (tipo_doc IN ('DNI', 'PASAPORTE', 'CE')),
+        num_doc TEXT NOT NULL,
+        nacionalidad TEXT,
+        telefono TEXT,
+        correo TEXT,
+        procedencia TEXT,
+        notas TEXT,
+        creado TEXT NOT NULL,
+        actualizado TEXT NOT NULL,
+        UNIQUE (tipo_doc, num_doc)
+      );
+      CREATE INDEX ix_huespedes_nombre ON huespedes(nombre_busqueda);
+      CREATE INDEX ix_huespedes_doc ON huespedes(num_doc);
+
+      CREATE TABLE estadias (
+        id INTEGER PRIMARY KEY,
+        huesped_id INTEGER NOT NULL REFERENCES huespedes(id),     -- titular
+        habitacion_id INTEGER NOT NULL REFERENCES habitaciones(id), -- habitación actual
+        personas INTEGER NOT NULL CHECK (personas >= 1),
+        entrada TEXT NOT NULL,              -- fecha y hora real del check-in
+        noche_inicio TEXT NOT NULL,         -- fecha de la primera noche que se cobra
+        salida_prevista TEXT NOT NULL,      -- fecha prevista de salida
+        salida TEXT,                        -- fecha y hora real del check-out
+        estado TEXT NOT NULL DEFAULT 'activa' CHECK (estado IN ('activa', 'cerrada', 'anulada')),
+        noches INTEGER,
+        total_calculado INTEGER,            -- lo que calculó el sistema (céntimos)
+        ajuste INTEGER NOT NULL DEFAULT 0,  -- ajuste manual (+/-) en céntimos
+        motivo_ajuste TEXT,
+        total INTEGER,                      -- total final cobrado
+        notas TEXT,
+        usuario_entrada INTEGER REFERENCES usuarios(id),
+        usuario_salida INTEGER REFERENCES usuarios(id),
+        motivo_anulacion TEXT
+      );
+      -- Una habitación solo puede tener una estadía activa a la vez
+      CREATE UNIQUE INDEX ux_estadia_activa_hab ON estadias(habitacion_id) WHERE estado = 'activa';
+      CREATE INDEX ix_estadias_estado ON estadias(estado);
+      CREATE INDEX ix_estadias_entrada ON estadias(entrada);
+      CREATE INDEX ix_estadias_salida ON estadias(salida);
+
+      -- Acompañantes de cada estadía
+      CREATE TABLE estadia_acompanantes (
+        estadia_id INTEGER NOT NULL REFERENCES estadias(id),
+        huesped_id INTEGER NOT NULL REFERENCES huespedes(id),
+        PRIMARY KEY (estadia_id, huesped_id)
+      );
+
+      -- Tramos: cada habitación (y tarifa) que usó la estadía. Se agrega uno por cada cambio de habitación.
+      CREATE TABLE estadia_tramos (
+        id INTEGER PRIMARY KEY,
+        estadia_id INTEGER NOT NULL REFERENCES estadias(id),
+        habitacion_id INTEGER NOT NULL REFERENCES habitaciones(id),
+        tarifa INTEGER NOT NULL,            -- precio por noche guardado al momento (céntimos)
+        desde_noche TEXT NOT NULL,          -- primera noche de este tramo
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER REFERENCES usuarios(id)
+      );
+
+      -- Historial: check-in, extensiones, cambios de habitación, check-out, anulaciones
+      CREATE TABLE estadia_movimientos (
+        id INTEGER PRIMARY KEY,
+        estadia_id INTEGER NOT NULL REFERENCES estadias(id),
+        tipo TEXT NOT NULL,
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER REFERENCES usuarios(id),
+        detalle TEXT,
+        motivo TEXT
+      );
+
+      CREATE TABLE pagos (
+        id INTEGER PRIMARY KEY,
+        estadia_id INTEGER NOT NULL REFERENCES estadias(id),
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        monto INTEGER NOT NULL,             -- céntimos; negativo = devolución al huésped
+        metodo TEXT NOT NULL CHECK (metodo IN ('efectivo', 'yape', 'plin', 'tarjeta', 'transferencia')),
+        concepto TEXT NOT NULL CHECK (concepto IN ('adelanto', 'pago', 'devolucion')),
+        referencia TEXT,                    -- n.º de operación, voucher, etc.
+        anulado INTEGER NOT NULL DEFAULT 0,
+        anulado_por INTEGER REFERENCES usuarios(id),
+        anulado_fecha TEXT,
+        motivo_anulacion TEXT,
+        cierre_id INTEGER                   -- cierre de caja al que pertenece (Fase 4)
+      );
+      CREATE INDEX ix_pagos_estadia ON pagos(estadia_id);
+      CREATE INDEX ix_pagos_fecha ON pagos(fecha);
+      CREATE INDEX ix_pagos_usuario ON pagos(usuario_id);
+    `);
+  },
+
+  // 4) Fase 4: cierres de caja
+  (db) => {
+    db.exec(`
+      CREATE TABLE cierres_caja (
+        id INTEGER PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        fecha TEXT NOT NULL,                -- cuándo se hizo el cierre
+        desde TEXT,                         -- primer pago incluido
+        hasta TEXT,                         -- último pago incluido
+        cantidad_pagos INTEGER NOT NULL,
+        totales TEXT NOT NULL,              -- JSON: por método { ingresos, devoluciones, neto }
+        total INTEGER NOT NULL,             -- neto de todos los métodos (céntimos)
+        efectivo_esperado INTEGER NOT NULL,
+        efectivo_contado INTEGER NOT NULL,
+        diferencia INTEGER NOT NULL,        -- contado − esperado
+        observacion TEXT
+      );
+      CREATE INDEX ix_cierres_fecha ON cierres_caja(fecha);
+      CREATE INDEX ix_pagos_cierre ON pagos(cierre_id);
+    `);
+  },
+
+  // 5) Fase 6: datos del último respaldo
+  (db) => {
+    const insertar = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
+    for (const k of ['ultimo_respaldo', 'ultimo_respaldo_auto', 'ultimo_respaldo_archivo', 'ultimo_respaldo_error']) insertar.run(k, '');
+  },
+];
+
+function migrar(db) {
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  for (let i = version; i < migraciones.length; i++) {
+    db.exec('BEGIN');
+    try {
+      migraciones[i](db);
+      db.exec(`PRAGMA user_version = ${i + 1}`);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+}
+
+function abrir(ruta = process.env.HOTEL_DB || RUTA_POR_DEFECTO) {
+  if (ruta !== ':memory:') fs.mkdirSync(path.dirname(ruta), { recursive: true });
+  const db = new DatabaseSync(ruta);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  migrar(db);
+  return db;
+}
+
+function leerConfig(db) {
+  const conf = {};
+  for (const f of db.prepare('SELECT clave, valor FROM config').all()) conf[f.clave] = f.valor;
+  return conf;
+}
+
+module.exports = { abrir, leerConfig, RUTA_POR_DEFECTO };

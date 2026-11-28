@@ -1,0 +1,19 @@
+{
+  "name": "hotel-recepcion",
+  "version": "1.0.0",
+  "description": "Sistema de recepción del hotel (v1)",
+  "main": "servidor.js",
+  "private": true,
+  "scripts": {
+    "start": "node servidor.js",
+    "test": "node --test pruebas/"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "exceljs": "^4.4.0",
+    "express": "^4.22.3"
+  }
+}

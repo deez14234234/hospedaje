@@ -1,0 +1,90 @@
+// Configuración general, respaldos y datos de red (solo admin).
+import { h, api, aviso, campo, datosForm, fechaHora, llenar } from '../util.js';
+
+const kb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+function formulario(campos, alGuardar, textoBoton = 'Guardar') {
+  const error = h('div', { class: 'error-form' });
+  const boton = h('button', { type: 'submit', class: 'primario grande' }, textoBoton);
+  const form = h('form', {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      error.textContent = '';
+      boton.disabled = true;
+      try { await alGuardar(datosForm(form)); } catch (err) { error.textContent = err.message; } finally { boton.disabled = false; }
+    },
+  }, campos, error, boton);
+  return form;
+}
+
+export async function vistaConfig() {
+  const [c, red] = await Promise.all([api('GET', '/api/config'), api('GET', '/api/config/red')]);
+  const zonaRespaldos = h('div');
+
+  async function cargarRespaldos() {
+    const r = await api('GET', '/api/config/respaldos');
+    const btn = h('button', { type: 'button', class: 'exito grande', onclick: async () => {
+      btn.disabled = true;
+      llenar(btn, 'Respaldando…');
+      try {
+        const x = await api('POST', '/api/config/respaldos', {});
+        aviso(x.aviso ? 'Respaldo guardado en la carpeta local (la carpeta configurada no estaba disponible).' : `Respaldo guardado: ${x.archivo}`, x.aviso ? 'error' : 'ok');
+      } catch (e) {
+        aviso(e.message, 'error');
+      }
+      cargarRespaldos();
+    } }, 'Respaldar ahora');
+
+    llenar(zonaRespaldos,
+      r.error ? h('div', { class: 'aviso-linea alerta' }, r.error) : null,
+      h('table', { class: 'datos' }, h('tbody', {},
+        h('tr', {}, h('th', {}, 'Último respaldo'), h('td', {}, r.ultimo ? fechaHora(r.ultimo) : h('strong', { class: 'texto-peligro' }, 'Nunca'))),
+        r.ultimo_archivo ? h('tr', {}, h('th', {}, 'Archivo'), h('td', { class: 'ruta' }, r.ultimo_archivo)) : null,
+        h('tr', {}, h('th', {}, 'Carpeta de respaldos'), h('td', { class: 'ruta' }, r.carpeta)))),
+      h('div', { class: 'botones', style: { margin: '1rem 0' } }, btn),
+      h('details', { class: 'historial' },
+        h('summary', {}, `Respaldos guardados (${r.lista.length})`),
+        r.lista.length ? h('table', {},
+          h('thead', {}, h('tr', {}, h('th', {}, 'Fecha'), h('th', {}, 'Archivo'), h('th', { class: 'num' }, 'Tamaño'), h('th', {}, 'Carpeta'))),
+          h('tbody', {}, r.lista.map((x) => h('tr', {},
+            h('td', {}, fechaHora(x.fecha)), h('td', { class: 'ruta' }, x.archivo), h('td', { class: 'num' }, kb(x.tamano)), h('td', { class: 'ruta' }, x.carpeta)))))
+          : h('p', { class: 'texto-suave' }, 'Aún no hay respaldos.')),
+      h('p', { class: 'texto-suave' }, 'Para restaurar un respaldo, cierre el sistema y haga doble clic en "restaurar.bat" en la carpeta del sistema (ver LEEME.md).'));
+  }
+
+  const general = formulario([
+    campo('Nombre del hotel', h('input', { name: 'nombre_hotel', required: true, maxlength: 80, value: c.nombre_hotel }),
+      'Aparece en la barra superior, en los reportes y en los cierres de caja. Recargue la página (F5) para verlo.'),
+    h('div', { class: 'fila' },
+      campo('Hora de salida (check-out)', h('input', { name: 'hora_checkout', type: 'time', required: true, value: c.hora_checkout }),
+        'Las noches se cuentan con corte a esta hora.'),
+      campo('Tolerancia (minutos)', h('input', { name: 'tolerancia_minutos', type: 'number', min: 0, max: 600, required: true, value: c.tolerancia_minutos }),
+        'Si sale después de la hora de salida + tolerancia, se cobra una noche más.'),
+      campo('Hora límite de madrugada', h('input', { name: 'hora_madrugada', type: 'time', required: true, value: c.hora_madrugada }),
+        'Si entra antes de esta hora, cuenta como la noche anterior. Si entra después (y antes de la hora de salida), es entrada temprana sin cobro extra.')),
+  ], async (d) => { await api('PUT', '/api/config', d); aviso('Configuración guardada.'); }, 'Guardar configuración');
+
+  const confRespaldos = formulario([
+    campo('Carpeta de respaldos', h('input', { name: 'carpeta_respaldos', maxlength: 260, value: c.carpeta_respaldos, placeholder: 'Vacío = carpeta "respaldos" del sistema' }),
+      'Recomendado: un USB o disco externo, por ejemplo F:\\RespaldosHotel. Si no está conectado, el respaldo se guarda en la carpeta local y se muestra un aviso.'),
+    h('div', { class: 'fila' },
+      campo('Hora del respaldo automático', h('input', { name: 'hora_respaldo', type: 'time', required: true, value: c.hora_respaldo }),
+        'Una vez al día. Si la PC está apagada a esa hora, se respalda al encenderla.'),
+      campo('Respaldos a guardar', h('input', { name: 'respaldos_a_guardar', type: 'number', min: 1, max: 365, required: true, value: c.respaldos_a_guardar }),
+        'Los más antiguos se borran solos.')),
+  ], async (d) => { await api('PUT', '/api/config', d); aviso('Configuración de respaldos guardada.'); cargarRespaldos(); }, 'Guardar');
+
+  await cargarRespaldos();
+
+  return h('div', { class: 'config' },
+    h('div', { class: 'encabezado' }, h('h1', {}, 'Configuración')),
+    h('section', { class: 'panel' }, h('h2', {}, 'General'), general),
+    h('section', { class: 'panel' }, h('h2', {}, 'Respaldos'), zonaRespaldos, h('h3', {}, 'Opciones de respaldo'), confRespaldos),
+    h('section', { class: 'panel' },
+      h('h2', {}, 'Entrar desde otros equipos'),
+      h('p', {}, 'Desde otra PC, laptop o celular conectado a la misma red WiFi, abra el navegador y escriba:'),
+      red.ips.length ? h('div', { class: 'direcciones' }, red.ips.map((x) => h('div', { class: 'direccion' }, `http://${x.ip}:${red.puerto}`, h('span', { class: 'texto-suave' }, ` (${x.nombre})`))))
+        : h('p', { class: 'texto-peligro' }, 'Esta PC no está conectada a ninguna red.'),
+      h('p', { class: 'texto-suave' }, `Nombre de esta PC: ${red.equipo}. Si la dirección cambia seguido, configure una IP fija (ver LEEME.md).`)),
+  );
+}

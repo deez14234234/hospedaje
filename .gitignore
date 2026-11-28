@@ -1,0 +1,31 @@
+# Dependencias (se instalan con: npm install)
+node_modules/
+
+# Node portátil (95 MB). Se copia aparte en la PC de recepción: ver LEEME.md
+node/
+
+# Base de datos y datos reales del hotel
+datos/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Respaldos
+respaldos/
+
+# Variables de entorno / secretos
+.env
+.env.*
+
+# Logs
+*.log
+npm-debug.log*
+
+# Archivos temporales de pruebas
+prueba-tmp/
+
+# Zip de revisión
+*.zip

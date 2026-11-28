@@ -1,0 +1,108 @@
+// Caja: lo cobrado por cada usuario que aún no se cerró, cierre de caja e historial de cierres.
+const express = require('express');
+const auth = require('../auth');
+const { registrar } = require('../bitacora');
+const { ruta, texto, centimos, ErrorUsuario, transaccion } = require('../util');
+const { ahora, formatoFechaHora } = require('../tiempo');
+const { totalesPorMetodo } = require('../caja');
+
+const soles = (c) => `S/ ${(c / 100).toFixed(2)}`;
+
+module.exports = function rutasCaja(db) {
+  const r = express.Router();
+
+  const pagosDe = (where, ...params) => db.prepare(`
+    SELECT p.id, p.fecha, p.monto, p.metodo, p.concepto, p.referencia, p.anulado, p.motivo_anulacion, p.cierre_id,
+           p.usuario_id, u.nombre AS usuario, h.numero AS habitacion, g.nombre AS huesped, e.id AS estadia_id
+    FROM pagos p JOIN usuarios u ON u.id = p.usuario_id JOIN estadias e ON e.id = p.estadia_id
+    JOIN habitaciones h ON h.id = e.habitacion_id JOIN huespedes g ON g.id = e.huesped_id
+    WHERE ${where} ORDER BY p.id`).all(...params);
+
+  function cajaAbierta(usuarioId) {
+    const pagos = pagosDe('p.usuario_id = ? AND p.cierre_id IS NULL', usuarioId);
+    const t = totalesPorMetodo(pagos);
+    return {
+      pagos,
+      ...t,
+      desde: pagos.length ? pagos[0].fecha : null,
+      hasta: pagos.length ? pagos[pagos.length - 1].fecha : null,
+      efectivo_esperado: t.porMetodo.efectivo.neto,
+    };
+  }
+
+  // Mi caja abierta (lo que cobré y aún no cerré)
+  r.get('/actual', ruta((req, res) => res.json(cajaAbierta(req.usuario.id))));
+
+  // Admin: cajas abiertas de todos los usuarios
+  r.get('/abiertas', auth.requiereAdmin, ruta((req, res) => {
+    const usuarios = db.prepare(`
+      SELECT DISTINCT u.id, u.nombre, u.usuario FROM pagos p JOIN usuarios u ON u.id = p.usuario_id
+      WHERE p.cierre_id IS NULL ORDER BY u.nombre`).all();
+    res.json(usuarios.map((u) => {
+      const c = cajaAbierta(u.id);
+      return { usuario_id: u.id, nombre: u.nombre, usuario: u.usuario, desde: c.desde, hasta: c.hasta, cantidad: c.cantidad, total: c.total, porMetodo: c.porMetodo };
+    }));
+  }));
+
+  // Cerrar mi caja
+  r.post('/cerrar', ruta((req, res) => {
+    const contado = centimos(req.body.efectivo_contado, 'Efectivo contado', { min: 0, max: 1000000 });
+    const observacion = texto(req.body.observacion, 'Observación', { max: 500 });
+    const t = ahora();
+    const resultado = transaccion(db, () => {
+      const c = cajaAbierta(req.usuario.id);
+      if (!c.pagos.length) throw new ErrorUsuario('No tiene pagos pendientes de cierre.');
+      // Si alguien cobró algo mientras tenía la pantalla abierta, se pide revisar
+      if (req.body.cantidad_vista !== undefined && Number(req.body.cantidad_vista) !== c.pagos.length) {
+        throw new ErrorUsuario('Se registraron pagos nuevos desde que abrió la pantalla. Revise los totales de nuevo.', 409);
+      }
+      const diferencia = contado - c.efectivo_esperado;
+      if (diferencia !== 0 && !observacion) {
+        throw new ErrorUsuario(`El efectivo contado no coincide (diferencia ${diferencia > 0 ? '+' : '−'}${soles(Math.abs(diferencia))}). Escriba una observación explicando la diferencia.`);
+      }
+      const info = db.prepare(`INSERT INTO cierres_caja (usuario_id, fecha, desde, hasta, cantidad_pagos, totales, total, efectivo_esperado, efectivo_contado, diferencia, observacion)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(req.usuario.id, t, c.desde, c.hasta, c.pagos.length, JSON.stringify(c.porMetodo), c.total, c.efectivo_esperado, contado, diferencia, observacion);
+      const id = Number(info.lastInsertRowid);
+      const marcar = db.prepare('UPDATE pagos SET cierre_id = ? WHERE id = ?');
+      for (const p of c.pagos) marcar.run(id, p.id);
+      registrar(db, req.usuario.id, 'caja_cierre',
+        `Cierre #${id}: ${c.cantidad} pago(s), total ${soles(c.total)}, efectivo esperado ${soles(c.efectivo_esperado)}, contado ${soles(contado)}`
+        + (diferencia ? `, diferencia ${diferencia > 0 ? '+' : '−'}${soles(Math.abs(diferencia))}` : ''), observacion);
+      return { id };
+    });
+    res.json({ ok: true, ...resultado });
+  }));
+
+  // Historial de cierres. La recepcionista solo ve los suyos.
+  r.get('/cierres', ruta((req, res) => {
+    const cond = [];
+    const params = [];
+    if (req.usuario.rol !== 'admin') { cond.push('c.usuario_id = ?'); params.push(req.usuario.id); }
+    else if (req.query.usuario_id) { cond.push('c.usuario_id = ?'); params.push(Number(req.query.usuario_id)); }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(req.query.desde || '')) { cond.push('c.fecha >= ?'); params.push(`${req.query.desde} 00:00:00`); }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(req.query.hasta || '')) { cond.push('c.fecha <= ?'); params.push(`${req.query.hasta} 23:59:59`); }
+    const filas = db.prepare(`
+      SELECT c.*, u.nombre AS usuario FROM cierres_caja c JOIN usuarios u ON u.id = c.usuario_id
+      ${cond.length ? `WHERE ${cond.join(' AND ')}` : ''} ORDER BY c.id DESC LIMIT 500`).all(...params);
+    for (const f of filas) f.totales = JSON.parse(f.totales);
+    res.json(filas);
+  }));
+
+  r.get('/cierres/:id', ruta((req, res) => {
+    const c = db.prepare('SELECT c.*, u.nombre AS usuario FROM cierres_caja c JOIN usuarios u ON u.id = c.usuario_id WHERE c.id = ?')
+      .get(Number(req.params.id));
+    if (!c) throw new ErrorUsuario('Cierre no encontrado.', 404);
+    if (req.usuario.rol !== 'admin' && c.usuario_id !== req.usuario.id) throw new ErrorUsuario('Solo puede ver sus propios cierres.', 403);
+    c.totales = JSON.parse(c.totales);
+    c.pagos = pagosDe('p.cierre_id = ?', c.id);
+    // Avisa si algún pago fue anulado o cambió de método después del cierre
+    const actual = totalesPorMetodo(c.pagos);
+    c.cambios_posteriores = actual.total !== c.total
+      || Object.keys(c.totales).some((m) => c.totales[m].neto !== actual.porMetodo[m].neto);
+    c.fecha_texto = formatoFechaHora(c.fecha);
+    res.json(c);
+  }));
+
+  return r;
+};
