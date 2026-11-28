@@ -88,6 +88,8 @@ export async function vistaConfig() {
     campo('Encabezado (dirección, teléfono, RUC…)', h('textarea', { name: 'ticket_encabezado', maxlength: 300, value: c.ticket_encabezado || '', placeholder: 'Av. Principal 123 – Cusco\nTel. 984 000 000' }),
       'Una línea por renglón. Aparece debajo del nombre del hotel.'),
     campo('Mensaje al pie', h('input', { name: 'ticket_pie', maxlength: 120, value: c.ticket_pie || 'Gracias por su visita' })),
+    h('div', { class: 'fila-dinero' }, campo('Fondo de caja (S/)', h('input', { name: 'fondo_caja', type: 'number', min: 0, step: '0.01', value: ((Number(c.fondo_caja) || 0) / 100).toFixed(2) }),
+      'Sencillo que recibe cada recepcionista al iniciar su turno.')),
   ], async (d) => {
     await api('PUT', '/api/config', d);
     estado.ticket = { formato: d.ticket_formato, auto: !!d.ticket_imprimir_auto };

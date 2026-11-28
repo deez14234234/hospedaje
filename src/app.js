@@ -57,6 +57,8 @@ function crearApp(db) {
   api.use('/ventas', require('./rutas/ventas')(db));
   api.use('/alertas', auth.requiereAdmin, require('./rutas/alertas')(db));
   api.use('/rondas', auth.requiereAdmin, require('./rutas/rondas')(db));
+  api.use('/turnos', require('./rutas/turnos')(db));
+  api.use('/notas', require('./rutas/notas')(db));
 
   api.use((req, res) => res.status(404).json({ error: 'No encontrado.' }));
   app.use('/api', api);

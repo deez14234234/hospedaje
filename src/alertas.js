@@ -27,6 +27,7 @@ const TIPOS = {
   respaldo_atrasado: 'Respaldo atrasado',
   respaldo_usb: 'USB de respaldos no conectado',
   fuera_de_horario: 'Operación fuera del horario normal',
+  turno_diferencia: 'Diferencia al recibir el turno',
 };
 
 /**

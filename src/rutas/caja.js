@@ -6,6 +6,7 @@ const { ruta, texto, centimos, ErrorUsuario, transaccion } = require('../util');
 const { ahora, formatoFechaHora } = require('../tiempo');
 const { totalesPorMetodo } = require('../caja');
 const { crearAlerta } = require('../alertas');
+const { turnoAbierto } = require('./turnos');
 
 const soles = (c) => `S/ ${(c / 100).toFixed(2)}`;
 
@@ -23,15 +24,21 @@ module.exports = function rutasCaja(db) {
     LEFT JOIN habitaciones h ON h.id = e.habitacion_id LEFT JOIN huespedes g ON g.id = e.huesped_id
     WHERE ${where} ORDER BY p.id`).all(...params);
 
+  /** Caja abierta: pagos sin cerrar + fondo del turno. Efectivo esperado = fondo recibido + efectivo cobrado. */
   function cajaAbierta(usuarioId) {
     const pagos = pagosDe('p.usuario_id = ? AND p.cierre_id IS NULL', usuarioId);
     const t = totalesPorMetodo(pagos);
+    const turno = turnoAbierto(db, usuarioId);
+    const fondo = turno ? turno.fondo_contado : 0;
     return {
       pagos,
       ...t,
-      desde: pagos.length ? pagos[0].fecha : null,
+      turno,
+      fondo,
+      desde: turno ? turno.inicio : (pagos.length ? pagos[0].fecha : null),
       hasta: pagos.length ? pagos[pagos.length - 1].fecha : null,
-      efectivo_esperado: t.porMetodo.efectivo.neto,
+      efectivo_cobrado: t.porMetodo.efectivo.neto,
+      efectivo_esperado: fondo + t.porMetodo.efectivo.neto,
     };
   }
 
@@ -41,11 +48,12 @@ module.exports = function rutasCaja(db) {
   // Admin: cajas abiertas de todos los usuarios
   r.get('/abiertas', auth.requiereAdmin, ruta((req, res) => {
     const usuarios = db.prepare(`
-      SELECT DISTINCT u.id, u.nombre, u.usuario FROM pagos p JOIN usuarios u ON u.id = p.usuario_id
-      WHERE p.cierre_id IS NULL ORDER BY u.nombre`).all();
+      SELECT u.id, u.nombre, u.usuario FROM usuarios u
+      WHERE u.id IN (SELECT usuario_id FROM pagos WHERE cierre_id IS NULL) OR u.id IN (SELECT usuario_id FROM turnos WHERE fin IS NULL)
+      ORDER BY u.nombre`).all();
     res.json(usuarios.map((u) => {
       const c = cajaAbierta(u.id);
-      return { usuario_id: u.id, nombre: u.nombre, usuario: u.usuario, desde: c.desde, hasta: c.hasta, cantidad: c.cantidad, total: c.total, porMetodo: c.porMetodo };
+      return { usuario_id: u.id, nombre: u.nombre, usuario: u.usuario, desde: c.desde, hasta: c.hasta, cantidad: c.cantidad, total: c.total, porMetodo: c.porMetodo, fondo: c.fondo, efectivo_esperado: c.efectivo_esperado };
     }));
   }));
 
@@ -56,7 +64,7 @@ module.exports = function rutasCaja(db) {
     const t = ahora();
     const resultado = transaccion(db, () => {
       const c = cajaAbierta(req.usuario.id);
-      if (!c.pagos.length) throw new ErrorUsuario('No tiene pagos pendientes de cierre.');
+      if (!c.pagos.length && !c.turno) throw new ErrorUsuario('No tiene pagos pendientes de cierre.');
       // Si alguien cobró algo mientras tenía la pantalla abierta, se pide revisar
       if (req.body.cantidad_vista !== undefined && Number(req.body.cantidad_vista) !== c.pagos.length) {
         throw new ErrorUsuario('Se registraron pagos nuevos desde que abrió la pantalla. Revise los totales de nuevo.', 409);
@@ -65,14 +73,15 @@ module.exports = function rutasCaja(db) {
       if (diferencia !== 0 && !observacion) {
         throw new ErrorUsuario(`El efectivo contado no coincide (diferencia ${diferencia > 0 ? '+' : '−'}${soles(Math.abs(diferencia))}). Escriba una observación explicando la diferencia.`);
       }
-      const info = db.prepare(`INSERT INTO cierres_caja (usuario_id, fecha, desde, hasta, cantidad_pagos, totales, total, efectivo_esperado, efectivo_contado, diferencia, observacion)
-                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(req.usuario.id, t, c.desde, c.hasta, c.pagos.length, JSON.stringify(c.porMetodo), c.total, c.efectivo_esperado, contado, diferencia, observacion);
+      const info = db.prepare(`INSERT INTO cierres_caja (usuario_id, fecha, desde, hasta, cantidad_pagos, totales, total, efectivo_esperado, efectivo_contado, diferencia, observacion, fondo, turno_id)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(req.usuario.id, t, c.desde, c.hasta || t, c.pagos.length, JSON.stringify(c.porMetodo), c.total, c.efectivo_esperado, contado, diferencia, observacion, c.fondo, c.turno ? c.turno.id : null);
       const id = Number(info.lastInsertRowid);
       const marcar = db.prepare('UPDATE pagos SET cierre_id = ? WHERE id = ?');
       for (const p of c.pagos) marcar.run(id, p.id);
+      if (c.turno) db.prepare('UPDATE turnos SET fin = ?, cierre_id = ? WHERE id = ?').run(t, id, c.turno.id);
       registrar(db, req.usuario.id, 'caja_cierre',
-        `Cierre #${id}: ${c.cantidad} pago(s), total ${soles(c.total)}, efectivo esperado ${soles(c.efectivo_esperado)}, contado ${soles(contado)}`
+        `Cierre #${id}: ${c.cantidad} pago(s), total ${soles(c.total)}${c.fondo ? `, fondo ${soles(c.fondo)}` : ''}, efectivo esperado ${soles(c.efectivo_esperado)}, contado ${soles(contado)}`
         + (diferencia ? `, diferencia ${diferencia > 0 ? '+' : '−'}${soles(Math.abs(diferencia))}` : ''), observacion);
       if (diferencia) {
         crearAlerta(db, {

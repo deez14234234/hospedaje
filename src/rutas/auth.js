@@ -54,6 +54,10 @@ module.exports = function rutasAuth(db) {
       // El admin aún no generó su código de recuperación: se le muestra una pantalla para hacerlo
       codigo_pendiente: req.usuario.rol === 'admin' && !conf.codigo_recuperacion_hash,
       ticket: { formato: conf.ticket_formato || '80mm', auto: conf.ticket_imprimir_auto !== '0' },
+      // La recepcionista debe iniciar su turno (contar el fondo de caja) antes de trabajar
+      turno_pendiente: req.usuario.rol === 'recepcion'
+        && !db.prepare('SELECT 1 FROM turnos WHERE usuario_id = ? AND fin IS NULL').get(req.usuario.id),
+      fondo_caja: Number(conf.fondo_caja) || 0,
       ahora: ahora(),
       reglas: { hora_checkout: conf.hora_checkout, tolerancia_minutos: conf.tolerancia_minutos, hora_madrugada: conf.hora_madrugada },
     });

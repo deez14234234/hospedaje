@@ -90,7 +90,8 @@ module.exports = function rutasHabitaciones(db) {
       SELECT h.*, t.nombre AS tipo,
              e.id AS estadia_id, e.salida_prevista, e.personas, g.nombre AS huesped,
              (SELECT s.motivo FROM solicitudes_mantenimiento s WHERE s.habitacion_id = h.id AND s.estado = 'pendiente' LIMIT 1) AS solicitud_mantenimiento,
-             (SELECT MAX(l.fecha) FROM limpiezas l WHERE l.habitacion_id = h.id) AS ultima_limpieza
+             (SELECT MAX(l.fecha) FROM limpiezas l WHERE l.habitacion_id = h.id) AS ultima_limpieza,
+             (SELECT COUNT(*) FROM notas n WHERE n.habitacion_id = h.id AND n.estado = 'abierta') AS notas_abiertas
       FROM habitaciones h
       JOIN tipos_habitacion t ON t.id = h.tipo_id
       LEFT JOIN estadias e ON e.habitacion_id = h.id AND e.estado = 'activa'

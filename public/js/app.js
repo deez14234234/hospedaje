@@ -18,6 +18,8 @@ import { vistaProductos } from './vistas/productos.js';
 import { vistaLimpieza } from './vistas/limpieza.js';
 import { vistaRonda } from './vistas/ronda.js';
 import { vistaAlertas } from './vistas/alertas.js';
+import { vistaIniciarTurno } from './vistas/turno.js';
+import { vistaNovedades, mostrarNoLeidas } from './vistas/novedades.js';
 
 /** ¿Puede el usuario actual ver esta pantalla? */
 function puedeVer(p) {
@@ -54,6 +56,7 @@ const pantallas = [
   { ruta: 'huespedes', titulo: 'Huéspedes', icono: 'huespedes', vista: vistaHuespedes },
   { ruta: 'venta', titulo: 'Venta rápida', icono: 'carrito', vista: vistaVentaRapida },
   { ruta: 'caja', titulo: 'Caja', icono: 'caja', vista: vistaCaja },
+  { ruta: 'novedades', titulo: 'Novedades', icono: 'bitacora', vista: vistaNovedades },
   { ruta: 'alertas', titulo: 'Alertas', icono: 'campana', vista: vistaAlertas, soloAdmin: true, grupo: 'Administración', contador: true },
   { ruta: 'ronda', titulo: 'Ronda de control', icono: 'ronda', vista: vistaRonda, soloAdmin: true },
   { ruta: 'reportes', titulo: 'Reportes', icono: 'reportes', vista: vistaReportes, soloAdmin: true },
@@ -71,6 +74,8 @@ async function iniciar() {
     estado.hotel = yo.hotel || 'Hotel';
     estado.reglas = yo.reglas || estado.reglas;
     estado.codigoPendiente = !!yo.codigo_pendiente;
+    estado.turnoPendiente = !!yo.turno_pendiente;
+    estado.fondoCaja = yo.fondo_caja || 0;
     estado.ticket = yo.ticket || { formato: '80mm', auto: true };
     document.title = `Recepción · ${estado.hotel}`;
   } catch {
@@ -79,9 +84,13 @@ async function iniciar() {
   if (!estado.usuario) return mostrarLogin();
   if (estado.usuario.debe_cambiar_clave) return mostrarCambioObligatorio();
   if (estado.codigoPendiente) {
-    return llenar(app, vistaCodigoPendiente({ alTerminar: () => { estado.codigoPendiente = false; mostrarSistema(); } }));
+    return llenar(app, vistaCodigoPendiente({ alTerminar: () => { estado.codigoPendiente = false; iniciar(); } }));
+  }
+  if (estado.turnoPendiente) {
+    return llenar(app, vistaIniciarTurno({ fondo: estado.fondoCaja, alTerminar: () => { estado.turnoPendiente = false; iniciar(); }, alSalir: salir }));
   }
   mostrarSistema();
+  if (estado.usuario.rol !== 'limpieza') mostrarNoLeidas();
 }
 
 function mostrarLogin() {

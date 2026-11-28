@@ -6,7 +6,7 @@ const express = require('express');
 const respaldos = require('../respaldos');
 const { registrar } = require('../bitacora');
 const { leerConfig } = require('../db');
-const { ruta, texto, entero, ErrorUsuario, transaccion } = require('../util');
+const { ruta, texto, entero, centimos, ErrorUsuario, transaccion } = require('../util');
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -37,6 +37,7 @@ function carpeta(valor) {
 // Cada campo editable y cómo se valida
 const CAMPOS = {
   carpeta_respaldos: { nombre: 'Carpeta de respaldos', validar: carpeta },
+  fondo_caja: { nombre: 'Fondo de caja', validar: (v) => String(centimos(v, 'Fondo de caja', { min: 0, max: 100000 })) },
   horas_max_limpieza: { nombre: 'Horas máximas en limpieza', validar: (v) => String(entero(v, 'Horas máximas en limpieza', { min: 1, max: 240 })) },
   horas_max_mantenimiento: { nombre: 'Horas máximas en mantenimiento', validar: (v) => String(entero(v, 'Horas máximas en mantenimiento', { min: 1, max: 2000 })) },
   dias_checkout_anticipado: { nombre: 'Días de salida anticipada', validar: (v) => String(entero(v, 'Días de salida anticipada', { min: 1, max: 60 })) },

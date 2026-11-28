@@ -376,6 +376,49 @@ const migraciones = [
     const rotas = db.prepare('PRAGMA foreign_key_check').all();
     if (rotas.length) throw new Error(`Referencias rotas al actualizar (${rotas.length}). No se cambió nada.`);
   }, { desactivarFK: true }),
+
+  // 10) v1.1 Fase 5: turnos con fondo de caja y cuaderno de novedades
+  (db) => {
+    db.exec(`
+      CREATE TABLE turnos (
+        id INTEGER PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        inicio TEXT NOT NULL,
+        fondo_esperado INTEGER NOT NULL,     -- fondo configurado por el dueño (céntimos)
+        fondo_contado INTEGER NOT NULL,      -- lo que la recepcionista contó al recibir
+        diferencia INTEGER NOT NULL,
+        observacion TEXT,
+        fin TEXT,
+        cierre_id INTEGER REFERENCES cierres_caja(id)
+      );
+      CREATE INDEX ix_turnos_usuario ON turnos(usuario_id, fin);
+
+      ALTER TABLE cierres_caja ADD COLUMN fondo INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE cierres_caja ADD COLUMN turno_id INTEGER REFERENCES turnos(id);
+
+      CREATE TABLE notas (
+        id INTEGER PRIMARY KEY,
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        texto TEXT NOT NULL,
+        prioridad TEXT NOT NULL DEFAULT 'normal' CHECK (prioridad IN ('normal', 'urgente')),
+        habitacion_id INTEGER REFERENCES habitaciones(id),
+        huesped_id INTEGER REFERENCES huespedes(id),
+        estado TEXT NOT NULL DEFAULT 'abierta' CHECK (estado IN ('abierta', 'resuelta')),
+        resuelta_por INTEGER REFERENCES usuarios(id),
+        resuelta_fecha TEXT,
+        comentario TEXT
+      );
+      CREATE INDEX ix_notas_estado ON notas(estado);
+      CREATE TABLE notas_lecturas (
+        nota_id INTEGER NOT NULL REFERENCES notas(id),
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        fecha TEXT NOT NULL,
+        PRIMARY KEY (nota_id, usuario_id)
+      );
+    `);
+    db.prepare("INSERT OR IGNORE INTO config (clave, valor) VALUES ('fondo_caja', '0')").run();
+  },
 ];
 
 function migracion8(db) {
