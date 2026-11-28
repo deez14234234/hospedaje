@@ -13,6 +13,8 @@ import { vistaAdminHabitaciones } from './vistas/admin-habitaciones.js';
 import { vistaConfig } from './vistas/config.js';
 import { icono } from './iconos.js';
 import { vistaCodigoPendiente } from './vistas/recuperacion.js';
+import { vistaVentaRapida } from './vistas/venta-rapida.js';
+import { vistaProductos } from './vistas/productos.js';
 
 const app = document.getElementById('app');
 
@@ -21,8 +23,10 @@ const pantallas = [
   { ruta: 'tablero', titulo: 'Tablero', icono: 'tablero', vista: vistaTablero },
   { ruta: 'checkin', titulo: 'Check-in', icono: 'checkin', vista: vistaCheckin },
   { ruta: 'huespedes', titulo: 'Huéspedes', icono: 'huespedes', vista: vistaHuespedes },
+  { ruta: 'venta', titulo: 'Venta rápida', icono: 'carrito', vista: vistaVentaRapida },
   { ruta: 'caja', titulo: 'Caja', icono: 'caja', vista: vistaCaja },
   { ruta: 'reportes', titulo: 'Reportes', icono: 'reportes', vista: vistaReportes, soloAdmin: true, grupo: 'Administración' },
+  { ruta: 'productos', titulo: 'Productos e inventario', icono: 'productos', vista: vistaProductos, soloAdmin: true },
   { ruta: 'habitaciones', titulo: 'Habitaciones y precios', icono: 'habitaciones', vista: vistaAdminHabitaciones, soloAdmin: true },
   { ruta: 'usuarios', titulo: 'Usuarios', icono: 'usuarios', vista: vistaUsuarios, soloAdmin: true },
   { ruta: 'bitacora', titulo: 'Bitácora', icono: 'bitacora', vista: vistaBitacora, soloAdmin: true },

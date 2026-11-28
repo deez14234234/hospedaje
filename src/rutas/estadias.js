@@ -55,11 +55,22 @@ function rutasEstadias(db) {
     return e;
   }
 
+  // Consumos cargados a la habitación (no anulados), agrupados por producto y precio
+  const consumosDe = (id) => db.prepare(`
+    SELECT vi.nombre, vi.precio, SUM(vi.cantidad) AS cantidad, SUM(vi.subtotal) AS subtotal
+    FROM venta_items vi JOIN ventas v ON v.id = vi.venta_id
+    WHERE v.estadia_id = ? AND v.modo = 'habitacion' AND v.anulada = 0
+    GROUP BY vi.nombre, vi.precio ORDER BY MIN(vi.id)`).all(id);
+
+  /** Cuenta de la estadía: noches + consumos cargados − pagos. */
   function liquidacion(e, salida) {
     const conf = leerConfig(db);
     const l = calculo.liquidar({ nocheInicio: e.noche_inicio, salida, tramos: tramosDe(e.id), conf });
+    const consumos = consumosDe(e.id);
+    const totalConsumos = consumos.reduce((s, c) => s + c.subtotal, 0);
+    const total = l.total + totalConsumos;
     const pagado = pagadoDe(e.id);
-    return { ...l, salida, pagado, saldo: l.total - pagado, salida_prevista: e.salida_prevista };
+    return { ...l, total_noches: l.total, consumos, total_consumos: totalConsumos, total, salida, pagado, saldo: total - pagado, salida_prevista: e.salida_prevista };
   }
 
   function detalle(id) {
@@ -88,11 +99,17 @@ function rutasEstadias(db) {
     e.tickets = db.prepare('SELECT numero, tipo, fecha, anulado, reimpresiones FROM tickets WHERE estadia_id = ? ORDER BY numero').all(e.id);
     e.tarifa_actual = e.tramos[e.tramos.length - 1].tarifa;
     e.noches_previstas = calculo.nochesPrevistas(e.noche_inicio, e.salida_prevista);
+    // Consumos (cargados y cobrados al momento) para la "cuenta de la habitación"
+    e.ventas = db.prepare(`SELECT v.id, v.fecha, v.modo, v.total, v.anulada, v.motivo_anulacion, u.nombre AS usuario
+                           FROM ventas v JOIN usuarios u ON u.id = v.usuario_id WHERE v.estadia_id = ? ORDER BY v.id`).all(e.id);
+    for (const v of e.ventas) v.items = db.prepare('SELECT nombre, precio, cantidad, subtotal FROM venta_items WHERE venta_id = ? ORDER BY id').all(v.id);
+    e.total_consumos = e.ventas.filter((v) => v.modo === 'habitacion' && !v.anulada).reduce((s, v) => s + v.total, 0);
     if (e.estado === 'activa') {
       const conf = leerConfig(db);
       const est = calculo.liquidar({ nocheInicio: e.noche_inicio, salida: `${e.salida_prevista} ${conf.hora_checkout}:00`, tramos: e.tramos, conf });
-      e.estimado = est.total;
-      e.saldo_estimado = est.total - e.pagado;
+      e.estimado_noches = est.total;
+      e.estimado = est.total + e.total_consumos;
+      e.saldo_estimado = e.estimado - e.pagado;
     }
     return e;
   }
@@ -351,7 +368,7 @@ function rutasEstadias(db) {
           habitacion: e.habitacion, huesped: e.huesped, documento: `${g.tipo_doc} ${g.num_doc}`, personas: e.personas,
           entrada: e.entrada, salida: t, noches: liq.noches,
           detalle: liq.detalle.map((d) => ({ habitacion: d.habitacion, noches: d.noches, tarifa: d.tarifa, subtotal: d.subtotal })),
-          consumos: [],
+          consumos: liq.consumos.map((c) => ({ nombre: c.nombre, cantidad: c.cantidad, precio: c.precio, subtotal: c.subtotal })),
           total_calculado: liq.total, ajuste, total,
           pagos: todosPagos.map((p) => ({ ...p, metodo: METODOS[p.metodo] })),
           pagado: todosPagos.reduce((s, p) => s + p.monto, 0),

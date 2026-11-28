@@ -15,6 +15,10 @@ const TIPOS = {
   mantenimiento_solicitado: 'Mantenimiento solicitado',
   respaldo_restaurado: 'Respaldo restaurado',
   ticket_anulado: 'Ticket anulado',
+  consumo_anulado: 'Consumo anulado',
+  stock_negativo: 'Venta sin stock suficiente',
+  stock_bajo: 'Stock bajo',
+  inventario_diferencia: 'Diferencia en conteo de inventario',
 };
 
 /**

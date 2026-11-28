@@ -15,9 +15,12 @@ module.exports = function rutasPagos(db) {
 
   function buscar(id) {
     const p = db.prepare(`
-      SELECT p.*, e.estado AS estado_estadia, h.numero AS habitacion, g.nombre AS huesped, u.nombre AS usuario
-      FROM pagos p JOIN estadias e ON e.id = p.estadia_id JOIN habitaciones h ON h.id = e.habitacion_id
-      JOIN huespedes g ON g.id = e.huesped_id JOIN usuarios u ON u.id = p.usuario_id
+      SELECT p.*, e.estado AS estado_estadia, COALESCE(h.numero, '—') AS habitacion,
+             COALESCE(g.nombre, v.cliente, 'Venta rápida') AS huesped, u.nombre AS usuario
+      FROM pagos p JOIN usuarios u ON u.id = p.usuario_id
+      LEFT JOIN ventas v ON v.id = p.venta_id
+      LEFT JOIN estadias e ON e.id = COALESCE(p.estadia_id, v.estadia_id)
+      LEFT JOIN habitaciones h ON h.id = e.habitacion_id LEFT JOIN huespedes g ON g.id = e.huesped_id
       WHERE p.id = ?`).get(Number(id));
     if (!p) throw new ErrorUsuario('Pago no encontrado.', 404);
     if (p.anulado) throw new ErrorUsuario('Este pago ya está anulado.');
@@ -50,6 +53,7 @@ module.exports = function rutasPagos(db) {
   r.post('/:id/anular', ruta((req, res) => {
     const p = buscar(req.params.id);
     const motivo = texto(req.body.motivo, 'Motivo', { requerido: true, max: 300 });
+    if (p.venta_id) throw new ErrorUsuario('Este pago es de una venta de consumos: anule la venta (así también se devuelve el stock).');
     if (p.estado_estadia !== 'activa') {
       throw new ErrorUsuario('Solo se pueden anular pagos de estadías en curso. En estadías terminadas puede corregir el método de pago.');
     }

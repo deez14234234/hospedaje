@@ -140,7 +140,7 @@ export function aviso(mensaje, tipo = 'ok') {
  * Abre una ventana con un formulario.
  * alGuardar(form) debe devolver true/undefined para cerrar, o lanzar Error para mostrar el mensaje.
  */
-export function ventana({ titulo, contenido, textoGuardar = 'Guardar', claseGuardar = 'primario', alGuardar, soloCerrar = false }) {
+export function ventana({ titulo, contenido, textoGuardar = 'Guardar', claseGuardar = 'primario', alGuardar, soloCerrar = false, ancha = false }) {
   return new Promise((resolver) => {
     const error = h('div', { class: 'error-form' });
     const btnGuardar = soloCerrar ? null : h('button', { type: 'submit', class: claseGuardar }, textoGuardar);
@@ -152,7 +152,7 @@ export function ventana({ titulo, contenido, textoGuardar = 'Guardar', claseGuar
       h('div', { class: 'dlg-cuerpo' }, contenido, error),
       h('div', { class: 'dlg-pie' }, btnCancelar, btnGuardar),
     );
-    const dlg = h('dialog', {}, form);
+    const dlg = h('dialog', { class: ancha ? 'ancha' : '' }, form);
 
     function cerrar(resultado) {
       dlg.close();

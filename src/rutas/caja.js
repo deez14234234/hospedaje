@@ -12,11 +12,15 @@ const soles = (c) => `S/ ${(c / 100).toFixed(2)}`;
 module.exports = function rutasCaja(db) {
   const r = express.Router();
 
+  // Incluye pagos de estadías y de ventas de consumos (con o sin habitación)
   const pagosDe = (where, ...params) => db.prepare(`
     SELECT p.id, p.fecha, p.monto, p.metodo, p.concepto, p.referencia, p.anulado, p.motivo_anulacion, p.cierre_id,
-           p.usuario_id, u.nombre AS usuario, h.numero AS habitacion, g.nombre AS huesped, e.id AS estadia_id
-    FROM pagos p JOIN usuarios u ON u.id = p.usuario_id JOIN estadias e ON e.id = p.estadia_id
-    JOIN habitaciones h ON h.id = e.habitacion_id JOIN huespedes g ON g.id = e.huesped_id
+           p.usuario_id, p.venta_id, u.nombre AS usuario, h.numero AS habitacion,
+           COALESCE(g.nombre, v.cliente, 'Venta rápida') AS huesped, e.id AS estadia_id
+    FROM pagos p JOIN usuarios u ON u.id = p.usuario_id
+    LEFT JOIN ventas v ON v.id = p.venta_id
+    LEFT JOIN estadias e ON e.id = COALESCE(p.estadia_id, v.estadia_id)
+    LEFT JOIN habitaciones h ON h.id = e.habitacion_id LEFT JOIN huespedes g ON g.id = e.huesped_id
     WHERE ${where} ORDER BY p.id`).all(...params);
 
   function cajaAbierta(usuarioId) {

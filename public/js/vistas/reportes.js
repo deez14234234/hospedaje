@@ -8,6 +8,7 @@ const REPORTES = [
   { id: 'ingresos', titulo: 'Ingresos', filtros: 'rango' },
   { id: 'actuales', titulo: 'Huéspedes actuales', filtros: 'ninguno' },
   { id: 'llegadas-salidas', titulo: 'Llegadas y salidas', filtros: 'dia' },
+  { id: 'ventas', titulo: 'Ventas de consumos', filtros: 'rango' },
   { id: 'tickets', titulo: 'Tickets', filtros: 'rango' },
 ];
 

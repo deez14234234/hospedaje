@@ -316,7 +316,121 @@ const migraciones = [
     };
     for (const [k, v] of Object.entries(valores)) insertar.run(k, v);
   },
+
+  // 8) v1.1 Fase 3: productos, ventas (consumos), inventario. Los pagos pueden ser de una venta sin estadía.
+  (db) => {
+    const antes = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(monto), 0) s FROM pagos').get();
+    migracion8(db);
+    const despues = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(monto), 0) s FROM pagos').get();
+    if (antes.n !== despues.n || antes.s !== despues.s) {
+      throw new Error('La copia de los pagos no coincide. No se cambió nada.'); // la transacción se deshace
+    }
+  },
 ];
+
+function migracion8(db) {
+    db.exec(`
+      CREATE TABLE productos (
+        id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        categoria TEXT NOT NULL CHECK (categoria IN ('bebidas', 'snacks', 'aseo', 'otros')),
+        precio INTEGER NOT NULL CHECK (precio >= 0),
+        costo INTEGER,                        -- último costo unitario (opcional, para calcular ganancia)
+        stock INTEGER NOT NULL DEFAULT 0,
+        stock_minimo INTEGER NOT NULL DEFAULT 0,
+        icono TEXT,                           -- un emoji (opcional)
+        foto TEXT,                            -- imagen pequeña en formato data: (opcional)
+        activo INTEGER NOT NULL DEFAULT 1,
+        creado TEXT NOT NULL
+      );
+
+      CREATE TABLE ventas (
+        id INTEGER PRIMARY KEY,
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        estadia_id INTEGER REFERENCES estadias(id),   -- NULL = venta rápida (no alojado)
+        modo TEXT NOT NULL CHECK (modo IN ('habitacion', 'inmediato')), -- cargado a la habitación o cobrado al momento
+        cliente TEXT,
+        total INTEGER NOT NULL,
+        anulada INTEGER NOT NULL DEFAULT 0,
+        anulada_por INTEGER REFERENCES usuarios(id),
+        anulada_fecha TEXT,
+        motivo_anulacion TEXT
+      );
+      CREATE INDEX ix_ventas_estadia ON ventas(estadia_id);
+      CREATE INDEX ix_ventas_fecha ON ventas(fecha);
+
+      CREATE TABLE venta_items (
+        id INTEGER PRIMARY KEY,
+        venta_id INTEGER NOT NULL REFERENCES ventas(id),
+        producto_id INTEGER NOT NULL REFERENCES productos(id),
+        nombre TEXT NOT NULL,                 -- copia del nombre y precio al momento de la venta
+        precio INTEGER NOT NULL,
+        costo INTEGER,
+        cantidad INTEGER NOT NULL CHECK (cantidad > 0),
+        subtotal INTEGER NOT NULL
+      );
+      CREATE INDEX ix_venta_items_venta ON venta_items(venta_id);
+
+      CREATE TABLE movimientos_stock (
+        id INTEGER PRIMARY KEY,
+        fecha TEXT NOT NULL,
+        producto_id INTEGER NOT NULL REFERENCES productos(id),
+        tipo TEXT NOT NULL CHECK (tipo IN ('venta', 'anulacion', 'ingreso', 'conteo')),
+        cantidad INTEGER NOT NULL,            -- + entra, − sale
+        stock_resultante INTEGER NOT NULL,
+        costo_unitario INTEGER,
+        usuario_id INTEGER REFERENCES usuarios(id),
+        referencia_id INTEGER,                -- venta o conteo relacionado
+        nota TEXT
+      );
+      CREATE INDEX ix_mov_stock_producto ON movimientos_stock(producto_id);
+
+      CREATE TABLE conteos (
+        id INTEGER PRIMARY KEY,
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        nota TEXT
+      );
+      CREATE TABLE conteo_items (
+        conteo_id INTEGER NOT NULL REFERENCES conteos(id),
+        producto_id INTEGER NOT NULL REFERENCES productos(id),
+        esperado INTEGER NOT NULL,
+        contado INTEGER NOT NULL,
+        diferencia INTEGER NOT NULL,
+        PRIMARY KEY (conteo_id, producto_id)
+      );
+
+      -- Pagos: ahora pueden pertenecer a una venta de consumos (sin estadía) y tienen el concepto "consumo".
+      -- SQLite no permite cambiar estas reglas en una tabla existente: se crea la nueva, se copian TODOS los datos y se reemplaza.
+      CREATE TABLE pagos_nueva (
+        id INTEGER PRIMARY KEY,
+        estadia_id INTEGER REFERENCES estadias(id),
+        venta_id INTEGER REFERENCES ventas(id),
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        monto INTEGER NOT NULL,
+        metodo TEXT NOT NULL CHECK (metodo IN ('efectivo', 'yape', 'plin', 'tarjeta', 'transferencia')),
+        concepto TEXT NOT NULL CHECK (concepto IN ('adelanto', 'pago', 'devolucion', 'consumo')),
+        referencia TEXT,
+        anulado INTEGER NOT NULL DEFAULT 0,
+        anulado_por INTEGER REFERENCES usuarios(id),
+        anulado_fecha TEXT,
+        motivo_anulacion TEXT,
+        cierre_id INTEGER,
+        CHECK (estadia_id IS NOT NULL OR venta_id IS NOT NULL)
+      );
+      INSERT INTO pagos_nueva (id, estadia_id, fecha, usuario_id, monto, metodo, concepto, referencia, anulado, anulado_por, anulado_fecha, motivo_anulacion, cierre_id)
+        SELECT id, estadia_id, fecha, usuario_id, monto, metodo, concepto, referencia, anulado, anulado_por, anulado_fecha, motivo_anulacion, cierre_id FROM pagos;
+      DROP TABLE pagos;
+      ALTER TABLE pagos_nueva RENAME TO pagos;
+      CREATE INDEX ix_pagos_estadia ON pagos(estadia_id);
+      CREATE INDEX ix_pagos_fecha ON pagos(fecha);
+      CREATE INDEX ix_pagos_usuario ON pagos(usuario_id);
+      CREATE INDEX ix_pagos_cierre ON pagos(cierre_id);
+      CREATE INDEX ix_pagos_venta ON pagos(venta_id);
+    `);
+}
 
 /** Antes de actualizar la base de datos, guarda una copia completa (por si algo sale mal). */
 function respaldarAntesDeMigrar(db, ruta, version) {

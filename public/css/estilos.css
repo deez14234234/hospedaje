@@ -191,6 +191,7 @@ label.check input { width: 22px; height: 22px; min-height: 0; accent-color: var(
 .etiqueta.gris { background: #f1f5f9; color: var(--suave); }
 .etiqueta.roja { background: var(--ocupada-f); color: var(--ocupada); }
 .etiqueta.verde { background: var(--disponible-f); color: var(--disponible); }
+.etiqueta.ambar { background: var(--limpieza-f); color: #b45309; }
 
 /* Chip de estado (con punto de color) */
 .chip { display: inline-flex; align-items: center; gap: .45rem; padding: .3rem .8rem; border-radius: 999px; font-weight: 600; font-size: .85rem; border: 1px solid; }
@@ -451,6 +452,56 @@ td.ruta { font-family: Consolas, "Courier New", monospace; font-size: .86rem; wo
 .direcciones { display: flex; flex-direction: column; gap: .4rem; margin: .5rem 0 1rem; }
 .direccion { font-family: Consolas, "Courier New", monospace; font-size: 1.35rem; font-weight: 700; color: var(--primario-osc); }
 .direccion span { font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: .95rem; font-weight: 400; }
+
+/* =====================================================================
+   Punto de venta (consumos)
+   ===================================================================== */
+dialog.ancha { width: min(1180px, 96vw); }
+.pos { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 1.2rem; align-items: start; }
+.pos-catalogo { min-width: 0; }
+.pos-rapidos { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; margin-bottom: .7rem; }
+.pos-rapidos button { display: inline-flex; align-items: center; gap: .3rem; }
+.pos-pestanas { margin-bottom: .8rem; }
+.pos-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .7rem; max-height: 58vh; overflow-y: auto; padding: .2rem; }
+button.pos-producto {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: .2rem; text-align: center;
+  min-height: 150px; padding: .8rem .6rem; background: #fff; border: 1px solid var(--borde); border-radius: 14px; box-shadow: var(--sombra);
+}
+button.pos-producto:hover { border-color: var(--primario); background: var(--primario-claro); }
+button.pos-producto.en-carrito { border-color: var(--primario); box-shadow: 0 0 0 3px rgba(37, 99, 235, .25); }
+.pos-img { width: 56px; height: 56px; font-size: 2.4rem; line-height: 56px; display: inline-block; object-fit: cover; border-radius: 12px; }
+.pos-img-mini { width: 22px; height: 22px; font-size: 1.05rem; line-height: 22px; display: inline-block; object-fit: cover; border-radius: 5px; vertical-align: middle; }
+.tabla-img { width: 36px; height: 36px; font-size: 1.6rem; line-height: 36px; display: inline-block; object-fit: cover; border-radius: 8px; text-align: center; }
+.pos-nombre { font-weight: 600; font-size: .9rem; line-height: 1.2; }
+.pos-precio { font-weight: 800; color: var(--primario-osc); }
+.pos-stock { font-size: .75rem; color: var(--suave); }
+.pos-stock.bajo { color: var(--aviso); font-weight: 700; }
+.pos-stock.agotado { color: var(--peligro); font-weight: 700; }
+.pos-cantidad { position: absolute; top: .45rem; right: .5rem; min-width: 26px; height: 26px; border-radius: 13px; background: var(--primario); color: #fff; font-weight: 800; display: grid; place-items: center; font-size: .85rem; padding: 0 .4rem; }
+.pos-carrito { position: sticky; top: 0; background: #f8fafc; border: 1px solid var(--borde); border-radius: 14px; padding: 1rem; }
+.pos-carrito h3 { font-size: .95rem; margin-bottom: .6rem; }
+.pos-carrito-lineas { max-height: 32vh; overflow-y: auto; }
+.pos-vacio { text-align: center; padding: 1.2rem 0; }
+.pos-linea { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .5rem; align-items: center; padding: .45rem 0; border-bottom: 1px dashed var(--borde); font-size: .9rem; }
+.pos-linea-ctrl { display: flex; align-items: center; gap: .35rem; }
+.pos-linea-ctrl button { width: 32px; min-height: 32px; padding: 0; }
+.pos-linea-sub { font-weight: 700; min-width: 70px; text-align: right; }
+.pos-total { display: flex; justify-content: space-between; align-items: baseline; padding: .8rem 0; }
+.pos-total strong { font-size: 1.6rem; font-weight: 800; }
+.pos-pago { display: grid; grid-template-columns: 1fr; }
+.pos-acciones { display: flex; flex-direction: column; gap: .5rem; }
+.pos-acciones button { width: 100%; }
+@media (max-width: 900px) { .pos { grid-template-columns: 1fr; } .pos-grilla { max-height: none; } }
+
+.consumos-estadia { margin-top: 1.2rem; }
+.consumo { display: flex; align-items: center; gap: .8rem; padding: .55rem 0; border-top: 1px solid var(--borde); }
+.consumo-texto { flex: 1; min-width: 0; }
+.consumo-monto { font-weight: 700; white-space: nowrap; }
+.consumo.anulado .consumo-texto strong, .consumo.anulado .consumo-monto { text-decoration: line-through; color: var(--suave); }
+.producto-cabecera { display: flex; gap: 1rem; align-items: flex-start; }
+.producto-vista { width: 84px; height: 84px; border-radius: 16px; background: var(--primario-claro); display: grid; place-items: center; flex: 0 0 auto; }
+.selector-iconos { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
+.selector-iconos button { width: 42px; font-size: 1.3rem; padding: 0; }
 
 /* =====================================================================
    Ticket (80 mm o A4). Letra monoespaciada para que las columnas se alineen.

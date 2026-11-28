@@ -29,6 +29,7 @@ module.exports = function rutasReportes(db) {
     ingresos: (q) => reportes.ingresos(db, leerRango(q)),
     actuales: () => reportes.actuales(db),
     tickets: (q) => reportes.tickets(db, leerRango(q)),
+    ventas: (q) => reportes.ventas(db, leerRango(q)),
     'llegadas-salidas': (q) => {
       const fecha = q.fecha || ahora().slice(0, 10);
       if (!FECHA.test(fecha)) throw new ErrorUsuario('Fecha no válida.');

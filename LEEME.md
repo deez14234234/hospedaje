@@ -334,3 +334,23 @@ Cada vez que una versión nueva necesita cambiar la estructura de la base de dat
 3. (Opcional, para imprimir sin que aparezca la ventana) Cree un acceso directo de Microsoft Edge con esta dirección y úselo para abrir el sistema:
    `"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --kiosk-printing http://localhost:3000`
    Con `--kiosk-printing` el ticket sale directo por la impresora predeterminada.
+
+### 12.8 Productos, consumos e inventario
+**Productos** (menú **Productos e inventario**, solo el administrador):
+- Nombre, categoría (bebidas, snacks, aseo, otros), precio de venta, costo (opcional, para ver la ganancia), stock, stock mínimo, y un ícono o una foto (opcional). Se pueden desactivar.
+- El **stock** solo cambia con ventas, **ingresos de mercadería** ("+ Ingreso": cantidad, costo y nota) y **conteos físicos**. Todo queda en **Movimientos**.
+- **Conteo físico:** el administrador anota lo que hay en la realidad; el sistema muestra la diferencia con lo esperado, corrige el stock y crea una **alerta** si algo no cuadra (si faltan productos, gravedad alta).
+
+**Vender a un huésped:** en la ficha de la habitación → **"🛒 Agregar consumo"**. Se toca cada producto (o se busca), se ajusta con − y +, y se elige:
+- **"Cargar a la habitación":** se suma a la cuenta y se cobra en el check-out (aparece en el desglose y en el ticket de salida).
+- **"Cobrar ahora":** se cobra en el momento con el método elegido y entra a la caja.
+
+**Venta rápida** (menú): para personas que no están alojadas. Se cobra al momento.
+
+**Quitar un consumo:** en la ficha, sección **Consumos** → "Quitar" (pide motivo; los productos vuelven al stock y se crea una alerta).
+- La recepcionista solo puede quitar consumos **cargados** a una estadía **en curso**.
+- Después del check-out, o si el consumo ya se cobró, **solo el administrador**.
+
+**Stock:** si el sistema dice que no hay suficiente, aparece un aviso y hay que confirmar para vender igual (se avisa al administrador con una alerta). Cuando un producto llega a su stock mínimo, se crea una alerta de **stock bajo**.
+
+**Reporte:** **Reportes → Ventas de consumos** (por producto y periodo, con ganancia si se registró el costo). Se exporta a Excel.

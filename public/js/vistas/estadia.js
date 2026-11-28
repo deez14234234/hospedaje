@@ -6,13 +6,14 @@ import {
 import { estado, esAdmin } from '../estado.js';
 import { solicitarMantenimiento } from './tablero.js';
 import { mostrarTicket } from '../componentes/ticket.js';
+import { abrirConsumos } from '../componentes/pos.js';
 import { TIPOS_DOC } from '../componentes/huesped.js';
 
 const TIPOS_MOV = {
   checkin: 'Check-in', extension: 'Extensión', cambio_habitacion: 'Cambio de habitación',
   checkout: 'Check-out', ajuste: 'Ajuste de monto', anulacion: 'Anulación',
 };
-const CONCEPTOS = { adelanto: 'Adelanto', pago: 'Pago', devolucion: 'Devolución' };
+const CONCEPTOS = { adelanto: 'Adelanto', pago: 'Pago', devolucion: 'Devolución', consumo: 'Consumo' };
 
 const fila = (etq, valor) => h('tr', {}, h('th', {}, etq), h('td', {}, valor));
 
@@ -50,6 +51,7 @@ export async function abrirEstadia(id, alCambiar = () => {}) {
           ? fila('Salida prevista', h('strong', {}, `${fechaLarga(e.salida_prevista)} · ${e.noches_previstas} noche(s)`))
           : fila('Salida', `${fechaHora(e.salida)}${e.usuario_salida_nombre ? ` (${e.usuario_salida_nombre})` : ''}`),
         fila('Tarifa por noche', soles(e.tarifa_actual)),
+        e.total_consumos ? fila('Consumos cargados', soles(e.total_consumos)) : null,
         fila('Pagado hasta ahora', soles(e.pagado)),
         activa ? fila('Estimado al salir', `${soles(e.estimado)} · saldo ${soles(e.saldo_estimado)}`) : null,
         !activa && e.total !== null ? fila('Total cobrado', `${soles(e.total)} (${e.noches} noche(s))${e.ajuste ? ` · ajuste ${soles(e.ajuste)}: ${e.motivo_ajuste}` : ''}`) : null,
@@ -58,13 +60,30 @@ export async function abrirEstadia(id, alCambiar = () => {}) {
 
       activa ? h('div', { class: 'acciones-hab' },
         h('button', { type: 'button', class: 'primario grande', onclick: async () => { if (await checkout(e)) hecho(cerrar); } }, 'Check-out (salida)'),
-        h('button', { type: 'button', class: 'exito grande', onclick: async () => { if (await registrarPago(e)) reabrir(cerrar); } }, 'Registrar pago'),
+        h('div', { class: 'botones dos' },
+          h('button', { type: 'button', class: 'exito grande', onclick: async () => { if (await registrarPago(e)) reabrir(cerrar); } }, 'Registrar pago'),
+          h('button', { type: 'button', class: 'grande', onclick: async () => {
+            if (await abrirConsumos({ id: e.id, habitacion: e.habitacion, huesped: e.huesped })) reabrir(cerrar);
+          } }, '🛒 Agregar consumo')),
         h('div', { class: 'botones dos' },
           h('button', { type: 'button', class: 'grande', onclick: async () => { if (await extender(e)) hecho(cerrar); } }, 'Extender estadía'),
           h('button', { type: 'button', class: 'grande', onclick: async () => { if (await cambiarHabitacion(e)) hecho(cerrar); } }, 'Cambiar de habitación')),
         h('button', { type: 'button', onclick: () => solicitarMantenimiento({ id: e.habitacion_id, numero: e.habitacion }) }, '🔧 Reportar un problema (solicitar mantenimiento)'),
         esAdmin() ? h('button', { type: 'button', class: 'peligro', onclick: async () => { if (await anular(e)) hecho(cerrar); } }, 'Anular check-in (registro equivocado)') : null,
       ) : null,
+
+      e.ventas && e.ventas.length ? h('div', { class: 'consumos-estadia' },
+        h('h3', {}, 'Consumos'),
+        e.ventas.map((v) => h('div', { class: `consumo ${v.anulada ? 'anulado' : ''}` },
+          h('div', { class: 'consumo-texto' },
+            h('strong', {}, v.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(', ')),
+            h('div', { class: 'texto-suave' },
+              `${fechaHora(v.fecha)} · ${v.usuario} · ${v.modo === 'habitacion' ? 'cargado a la habitación' : 'cobrado al momento'}`,
+              v.anulada ? ` · QUITADO: ${v.motivo_anulacion}` : '')),
+          h('div', { class: 'consumo-monto' }, soles(v.total)),
+          !v.anulada && ((activa && v.modo === 'habitacion') || esAdmin())
+            ? h('button', { type: 'button', class: 'chico', onclick: async () => { if (await quitarConsumo(v)) reabrir(cerrar); } }, 'Quitar')
+            : null))) : null,
 
       e.tickets && e.tickets.length ? h('div', { class: 'tickets-estadia' },
         h('h3', {}, 'Tickets'),
@@ -94,6 +113,19 @@ export async function abrirEstadia(id, alCambiar = () => {}) {
             h('td', {}, m.usuario || '')))))),
     ],
   });
+}
+
+// ---------------- Quitar un consumo ----------------
+async function quitarConsumo(v) {
+  const motivo = await confirmar(
+    `Se quitará: ${v.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(', ')} (${soles(v.total)}). Los productos vuelven al stock.`,
+    { titulo: 'Quitar consumo', textoSi: 'Quitar', peligro: true, pedirMotivo: true });
+  if (!motivo) return false;
+  try {
+    await api('POST', `/api/ventas/${v.id}/anular`, { motivo });
+    aviso('Consumo quitado.');
+    return true;
+  } catch (err) { aviso(err.message, 'error'); return false; }
 }
 
 // ---------------- Pago parcial ----------------
@@ -248,7 +280,10 @@ async function checkout(e) {
           h('td', {}, `Hab. ${d.habitacion}: ${d.noches} noche(s) × ${soles(d.tarifa)}`,
             h('div', { class: 'texto-suave' }, d.noches === 1 ? `noche del ${fecha(d.desde)}` : `noches del ${fecha(d.desde)} al ${fecha(d.hasta)}`)),
           h('td', { class: 'num' }, soles(d.subtotal)))),
-        h('tr', { class: 'total' }, h('td', {}, `Total (${liq.noches} noche(s))`), h('td', { class: 'num' }, soles(liq.total))),
+        (liq.consumos || []).map((c) => h('tr', {},
+          h('td', {}, `🛒 ${c.cantidad} × ${c.nombre}`, h('div', { class: 'texto-suave' }, `${soles(c.precio)} c/u`)),
+          h('td', { class: 'num' }, soles(c.subtotal)))),
+        h('tr', { class: 'total' }, h('td', {}, `Total (${liq.noches} noche(s)${liq.total_consumos ? ' + consumos' : ''})`), h('td', { class: 'num' }, soles(liq.total))),
         h('tr', {}, h('td', {}, '− Adelantos y pagos'), h('td', { class: 'num' }, soles(liq.pagado))),
         h('tr', { class: 'total' }, h('td', {}, 'Saldo'), h('td', { class: 'num' }, soles(liq.saldo))))),
       h('label', { class: 'check' }, ajustar, 'Ajustar el monto (descuento o recargo)'),

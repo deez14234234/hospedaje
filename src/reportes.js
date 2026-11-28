@@ -9,7 +9,7 @@ const { totalesPorMetodo } = require('./caja');
 const METODOS = { efectivo: 'Efectivo', yape: 'Yape', plin: 'Plin', tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-const CONCEPTOS = { adelanto: 'Adelanto', pago: 'Pago', devolucion: 'Devolución' };
+const CONCEPTOS = { adelanto: 'Adelanto', pago: 'Pago', devolucion: 'Devolución', consumo: 'Consumo' };
 const TIPOS_DOC = { DNI: 'DNI', PASAPORTE: 'Pasaporte', CE: 'CE' };
 
 /** Clave del grupo al que pertenece una fecha: el día, el lunes de esa semana o el mes. */
@@ -99,9 +99,12 @@ function ocupacion(db, { desde, hasta, agrupar = 'dia' }) {
 // ------------------------------------------------------------------
 function ingresos(db, { desde, hasta, agrupar = 'dia' }) {
   const pagos = db.prepare(`
-    SELECT p.fecha, p.monto, p.metodo, p.concepto, p.referencia, u.nombre AS usuario, h.numero AS habitacion, g.nombre AS huesped
-    FROM pagos p JOIN usuarios u ON u.id = p.usuario_id JOIN estadias e ON e.id = p.estadia_id
-    JOIN habitaciones h ON h.id = e.habitacion_id JOIN huespedes g ON g.id = e.huesped_id
+    SELECT p.fecha, p.monto, p.metodo, p.concepto, p.referencia, u.nombre AS usuario, COALESCE(h.numero, '—') AS habitacion,
+           COALESCE(g.nombre, v.cliente, 'Venta rápida') AS huesped
+    FROM pagos p JOIN usuarios u ON u.id = p.usuario_id
+    LEFT JOIN ventas v ON v.id = p.venta_id
+    LEFT JOIN estadias e ON e.id = COALESCE(p.estadia_id, v.estadia_id)
+    LEFT JOIN habitaciones h ON h.id = e.habitacion_id LEFT JOIN huespedes g ON g.id = e.huesped_id
     WHERE p.anulado = 0 AND p.fecha >= ? AND p.fecha <= ? ORDER BY p.fecha`).all(`${desde} 00:00:00`, `${hasta} 23:59:59`);
 
   const colsMetodo = Object.entries(METODOS).map(([k, v]) => ({ clave: k, titulo: v, tipo: 'soles' }));
@@ -342,4 +345,42 @@ function tickets(db, { desde, hasta }) {
   };
 }
 
-module.exports = { ocupacion, ingresos, actuales, movimientosDia, resumenHoy, tickets, claveGrupo, etiquetaGrupo };
+// ------------------------------------------------------------------
+// Ventas de consumos por producto (con ganancia si se registró el costo)
+// ------------------------------------------------------------------
+const CATEGORIAS = { bebidas: 'Bebidas', snacks: 'Snacks', aseo: 'Aseo', otros: 'Otros' };
+function ventas(db, { desde, hasta }) {
+  const filas = db.prepare(`
+    SELECT p.nombre AS producto, p.categoria, SUM(vi.cantidad) AS cantidad, SUM(vi.subtotal) AS ingreso,
+           SUM(CASE WHEN vi.costo IS NULL THEN NULL ELSE vi.costo * vi.cantidad END) AS costo_total,
+           SUM(CASE WHEN vi.costo IS NULL THEN 1 ELSE 0 END) AS sin_costo
+    FROM venta_items vi JOIN ventas v ON v.id = vi.venta_id JOIN productos p ON p.id = vi.producto_id
+    WHERE v.anulada = 0 AND v.fecha >= ? AND v.fecha <= ?
+    GROUP BY p.id ORDER BY ingreso DESC`).all(`${desde} 00:00:00`, `${hasta} 23:59:59`);
+  for (const f of filas) {
+    f.categoria = CATEGORIAS[f.categoria] || f.categoria;
+    // La ganancia solo se muestra si todas las unidades vendidas tenían costo registrado
+    f.ganancia = f.sin_costo ? null : f.ingreso - f.costo_total;
+    if (f.sin_costo) f.costo_total = null;
+  }
+  const sum = (k) => filas.reduce((s, f) => s + (f[k] || 0), 0);
+  return {
+    titulo: 'Ventas de consumos',
+    subtitulo: `${rangoTexto(desde, hasta)} · ${sum('cantidad')} unidad(es) · la ganancia aparece solo si se registró el costo`,
+    tablas: [{
+      titulo: 'Por producto',
+      columnas: [
+        { clave: 'producto', titulo: 'Producto', tipo: 'texto' },
+        { clave: 'categoria', titulo: 'Categoría', tipo: 'texto' },
+        { clave: 'cantidad', titulo: 'Unidades', tipo: 'entero' },
+        { clave: 'ingreso', titulo: 'Ingreso', tipo: 'soles' },
+        { clave: 'costo_total', titulo: 'Costo', tipo: 'soles' },
+        { clave: 'ganancia', titulo: 'Ganancia', tipo: 'soles' },
+      ],
+      filas,
+      total: filas.length ? { producto: 'TOTAL', cantidad: sum('cantidad'), ingreso: sum('ingreso'), costo_total: sum('costo_total'), ganancia: sum('ganancia') } : null,
+    }],
+  };
+}
+
+module.exports = { ocupacion, ingresos, actuales, movimientosDia, resumenHoy, tickets, ventas, claveGrupo, etiquetaGrupo };

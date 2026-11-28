@@ -4,7 +4,7 @@ import {
 } from '../util.js';
 import { estado, esAdmin } from '../estado.js';
 
-const CONCEPTOS = { adelanto: 'Adelanto', pago: 'Pago', devolucion: 'Devolución' };
+const CONCEPTOS = { adelanto: 'Adelanto', pago: 'Pago', devolucion: 'Devolución', consumo: 'Consumo' };
 
 /** Tabla de totales por método. porMetodo: { efectivo: { ingresos, devoluciones, neto, cantidad }, ... } */
 function tablaTotales(porMetodo, total) {
