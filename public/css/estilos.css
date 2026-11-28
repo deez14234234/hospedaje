@@ -96,7 +96,8 @@ main { padding: 1.8rem 2rem 2.5rem; max-width: 1440px; width: 100%; }
 
 /* En pantallas chicas: el menú pasa arriba */
 @media (max-width: 900px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .lateral { min-width: 0; }
   .lateral { position: sticky; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: .6rem .8rem; gap: .5rem; z-index: 60; }
   .marca { border: 0; margin: 0; padding: 0; }
   .marca-texto span { display: none; }
@@ -502,6 +503,65 @@ button.pos-producto.en-carrito { border-color: var(--primario); box-shadow: 0 0 
 .producto-vista { width: 84px; height: 84px; border-radius: 16px; background: var(--primario-claro); display: grid; place-items: center; flex: 0 0 auto; }
 .selector-iconos { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
 .selector-iconos button { width: 42px; font-size: 1.3rem; padding: 0; }
+
+/* =====================================================================
+   Contador de alertas en el menú
+   ===================================================================== */
+.menu-contador { margin-left: auto; min-width: 22px; height: 22px; padding: 0 .4rem; border-radius: 11px; background: #f59e0b; color: #fff; font-size: .75rem; font-weight: 800; display: grid; place-items: center; }
+.menu-contador.alta { background: #ef4444; }
+
+/* =====================================================================
+   Panel de alertas
+   ===================================================================== */
+.alerta { display: flex; gap: .9rem; align-items: flex-start; background: #fff; border: 1px solid var(--borde); border-left: 5px solid var(--suave); border-radius: var(--radio); padding: .9rem 1rem; margin-bottom: .6rem; box-shadow: var(--sombra); }
+.alerta.alta { border-left-color: var(--peligro); }
+.alerta.media { border-left-color: var(--aviso); }
+.alerta.baja { border-left-color: #94a3b8; }
+.alerta.revisada { opacity: .65; }
+.alerta > input[type=checkbox] { width: 22px; height: 22px; min-height: 0; margin-top: .15rem; accent-color: var(--primario); }
+.alerta-cuerpo { flex: 1; min-width: 0; }
+.alerta-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.alerta-detalle { margin-top: .3rem; font-size: .92rem; line-height: 1.45; }
+.alerta-revisada { margin-top: .4rem; font-size: .85rem; color: var(--exito); font-weight: 600; }
+.alerta-acciones { display: flex; flex-direction: column; gap: .4rem; }
+.gravedad { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; padding: .15rem .5rem; border-radius: 999px; }
+.gravedad.alta { background: var(--ocupada-f); color: var(--peligro); }
+.gravedad.media { background: var(--limpieza-f); color: #b45309; }
+.gravedad.baja { background: #f1f5f9; color: var(--suave); }
+
+/* =====================================================================
+   Limpieza (celular)
+   ===================================================================== */
+.limpieza { max-width: 720px; }
+.limpieza-cabecera h1 { margin-bottom: .2rem; }
+.limpieza-pestanas { margin: 1rem 0; display: flex; }
+.limpieza-pestanas button { flex: 1; }
+.limpieza-lista { display: flex; flex-direction: column; gap: .7rem; }
+.limpieza-tarjeta { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; background: #fff; border: 1px solid var(--borde); border-left: 6px solid var(--disponible); border-radius: 14px; padding: .9rem 1rem; box-shadow: var(--sombra); }
+.limpieza-tarjeta.limpieza { border-left-color: var(--limpieza); background: var(--limpieza-f); }
+.limpieza-tarjeta.ocupada { border-left-color: var(--ocupada); }
+.limpieza-tarjeta.mantenimiento { border-left-color: var(--mantenimiento); }
+.limpieza-info { display: flex; align-items: center; gap: .9rem; }
+.limpieza-num { font-size: 2rem; font-weight: 800; min-width: 3ch; }
+.limpieza-detalle { font-size: .85rem; margin-top: .25rem; }
+.limpieza-tarjeta.limpieza button { flex: 1 1 100%; }
+.limpieza-vacio { text-align: center; font-size: 1.1rem; padding: 2rem; }
+
+/* =====================================================================
+   Ronda de control (celular)
+   ===================================================================== */
+.ronda { max-width: 760px; }
+.ronda-lista { display: flex; flex-direction: column; }
+.ronda-fila { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid var(--borde); }
+.ronda-num { font-size: 1.5rem; font-weight: 800; }
+.ronda-botones { display: flex; gap: .4rem; }
+button.ronda-btn { min-width: 100px; }
+@media (max-width: 420px) { button.ronda-btn { min-width: 0; padding: .5rem .8rem; } }
+button.ronda-btn.ocupada.activo { background: var(--ocupada); border-color: var(--ocupada); color: #fff; }
+button.ronda-btn.vacia.activo { background: var(--disponible); border-color: var(--disponible); color: #fff; }
+.ronda-guardar { width: 100%; }
+.ronda-resultado.ok { border-left: 5px solid var(--exito); }
+.ronda-resultado.con-diferencias { border-left: 5px solid var(--peligro); }
 
 /* =====================================================================
    Ticket (80 mm o A4). Letra monoespaciada para que las columnas se alineen.

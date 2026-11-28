@@ -7,10 +7,10 @@ const { ahora } = require('../tiempo');
 const { validarClaveNueva } = require('./auth');
 const { crearAlerta } = require('../alertas');
 
-const ROLES = { admin: 'Administrador', recepcion: 'Recepcionista' };
+const ROLES = { admin: 'Administrador', recepcion: 'Recepcionista', limpieza: 'Limpieza' };
 
 function validarRol(rol) {
-  if (!ROLES[rol]) throw new ErrorUsuario('El rol debe ser Administrador o Recepcionista.');
+  if (!ROLES[rol]) throw new ErrorUsuario('El rol debe ser Administrador, Recepcionista o Limpieza.');
   return rol;
 }
 

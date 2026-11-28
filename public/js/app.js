@@ -15,17 +15,48 @@ import { icono } from './iconos.js';
 import { vistaCodigoPendiente } from './vistas/recuperacion.js';
 import { vistaVentaRapida } from './vistas/venta-rapida.js';
 import { vistaProductos } from './vistas/productos.js';
+import { vistaLimpieza } from './vistas/limpieza.js';
+import { vistaRonda } from './vistas/ronda.js';
+import { vistaAlertas } from './vistas/alertas.js';
+
+/** ¿Puede el usuario actual ver esta pantalla? */
+function puedeVer(p) {
+  const rol = estado.usuario && estado.usuario.rol;
+  if (p.soloAdmin) return rol === 'admin';
+  return (p.roles || RECEPCION).includes(rol);
+}
+
+// Contador de alertas nuevas (solo admin): se actualiza cada minuto y cuando se revisa una alerta
+let temporizadorAlertas = null;
+async function actualizarContadorAlertas() {
+  if (!esAdmin()) return;
+  try {
+    const c = await api('GET', '/api/alertas/contador');
+    estado.alertasNuevas = c.nuevas;
+    estado.alertasAltas = c.altas;
+    document.querySelectorAll('.menu-contador').forEach((el) => {
+      el.textContent = c.nuevas > 99 ? '99+' : String(c.nuevas);
+      el.hidden = !c.nuevas;
+      el.classList.toggle('alta', c.altas > 0);
+    });
+  } catch { /* sin conexión: se reintenta en el próximo minuto */ }
+}
+window.addEventListener('alertas-cambiaron', actualizarContadorAlertas);
 
 const app = document.getElementById('app');
 
-// Pantallas del menú. soloAdmin = solo las ve el administrador.
+// Pantallas del menú. roles = quién la ve (por defecto: administrador y recepción). soloAdmin = solo el administrador.
+const RECEPCION = ['admin', 'recepcion'];
 const pantallas = [
+  { ruta: 'limpieza', titulo: 'Limpieza', icono: 'limpieza', vista: vistaLimpieza, roles: ['limpieza'] },
   { ruta: 'tablero', titulo: 'Tablero', icono: 'tablero', vista: vistaTablero },
   { ruta: 'checkin', titulo: 'Check-in', icono: 'checkin', vista: vistaCheckin },
   { ruta: 'huespedes', titulo: 'Huéspedes', icono: 'huespedes', vista: vistaHuespedes },
   { ruta: 'venta', titulo: 'Venta rápida', icono: 'carrito', vista: vistaVentaRapida },
   { ruta: 'caja', titulo: 'Caja', icono: 'caja', vista: vistaCaja },
-  { ruta: 'reportes', titulo: 'Reportes', icono: 'reportes', vista: vistaReportes, soloAdmin: true, grupo: 'Administración' },
+  { ruta: 'alertas', titulo: 'Alertas', icono: 'campana', vista: vistaAlertas, soloAdmin: true, grupo: 'Administración', contador: true },
+  { ruta: 'ronda', titulo: 'Ronda de control', icono: 'ronda', vista: vistaRonda, soloAdmin: true },
+  { ruta: 'reportes', titulo: 'Reportes', icono: 'reportes', vista: vistaReportes, soloAdmin: true },
   { ruta: 'productos', titulo: 'Productos e inventario', icono: 'productos', vista: vistaProductos, soloAdmin: true },
   { ruta: 'habitaciones', titulo: 'Habitaciones y precios', icono: 'habitaciones', vista: vistaAdminHabitaciones, soloAdmin: true },
   { ruta: 'usuarios', titulo: 'Usuarios', icono: 'usuarios', vista: vistaUsuarios, soloAdmin: true },
@@ -90,34 +121,43 @@ function mostrarSistema() {
         h('div', { class: 'avatar' }, iniciales),
         h('div', { class: 'usuario-info' },
           h('strong', {}, u.nombre),
-          h('span', {}, u.rol === 'admin' ? 'Administrador' : 'Recepcionista')),
+          h('span', {}, { admin: 'Administrador', recepcion: 'Recepcionista', limpieza: 'Limpieza' }[u.rol] || u.rol)),
         h('div', { class: 'usuario-acciones' },
           h('button', { class: 'btn-icono', title: 'Cambiar contraseña', 'aria-label': 'Cambiar contraseña', onclick: () => cambiarClaveVoluntario() }, icono('llave')),
           h('button', { class: 'btn-icono', title: 'Salir', 'aria-label': 'Salir', onclick: salir }, icono('salir'))))),
     contenedor,
   ));
   navegar();
+  clearInterval(temporizadorAlertas);
+  if (esAdmin()) {
+    actualizarContadorAlertas();
+    temporizadorAlertas = setInterval(actualizarContadorAlertas, 60000);
+  }
 }
 
 function cambiarClaveVoluntario() {
   llenar(contenedor, vistaCambiarClave({
     obligatorio: false,
-    alTerminar: () => { aviso('Contraseña cambiada.'); location.hash = '#/tablero'; navegar(); },
+    alTerminar: () => { aviso('Contraseña cambiada.'); location.hash = ''; navegar(); },
     alSalir: () => navegar(),
   }));
 }
 
 async function navegar() {
   if (!estado.usuario || !contenedor) return;
-  const disponibles = pantallas.filter((p) => !p.soloAdmin || esAdmin());
-  const [ruta, consulta] = (location.hash.replace(/^#\/?/, '') || 'tablero').split('?');
+  const disponibles = pantallas.filter(puedeVer);
+  const [ruta, consulta] = (location.hash.replace(/^#\/?/, '') || disponibles[0].ruta).split('?');
   const pantalla = disponibles.find((p) => p.ruta === ruta) || disponibles[0];
 
   llenar(menu, disponibles.map((p) => [
     p.grupo ? h('div', { class: 'menu-grupo' }, p.grupo) : null,
-    h('a', { href: `#/${p.ruta}`, class: p === pantalla ? 'activo' : '' }, icono(p.icono), h('span', {}, p.titulo)),
+    h('a', { href: `#/${p.ruta}`, class: p === pantalla ? 'activo' : '' }, icono(p.icono), h('span', {}, p.titulo),
+      p.contador ? h('span', { class: `menu-contador ${estado.alertasAltas ? 'alta' : ''}`, hidden: !estado.alertasNuevas }, estado.alertasNuevas > 99 ? '99+' : String(estado.alertasNuevas || 0)) : null),
   ]));
   window.scrollTo(0, 0);
+  // En celular el menú es una fila que se desliza: se muestra la opción activa
+  const activo = menu.querySelector('a.activo');
+  if (activo && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = activo.offsetLeft - menu.clientWidth / 2 + activo.clientWidth / 2;
 
   llenar(contenedor, h('p', { class: 'cargando' }, 'Cargando…'));
   try {

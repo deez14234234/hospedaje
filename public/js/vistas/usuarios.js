@@ -1,10 +1,11 @@
 import { h, api, aviso, ventana, campo, datosForm, fechaHora, llenar } from '../util.js';
 
-const ROLES = { admin: 'Administrador', recepcion: 'Recepcionista' };
+const ROLES = { admin: 'Administrador', recepcion: 'Recepcionista', limpieza: 'Limpieza' };
 
 function selectRol(valor) {
   return h('select', { name: 'rol', value: valor },
     h('option', { value: 'recepcion' }, 'Recepcionista'),
+    h('option', { value: 'limpieza' }, 'Limpieza (solo marca habitaciones limpias, desde el celular)'),
     h('option', { value: 'admin' }, 'Administrador'));
 }
 

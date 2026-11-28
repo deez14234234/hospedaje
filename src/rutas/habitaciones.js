@@ -7,6 +7,7 @@ const { ruta, texto, entero, centimos, ErrorUsuario, transaccion } = require('..
 const { ahora } = require('../tiempo');
 const { leerConfig } = require('../db');
 const { crearAlerta } = require('../alertas');
+const { registrarLimpieza } = require('../limpieza');
 
 const ESTADOS = {
   disponible: 'Disponible',
@@ -88,7 +89,8 @@ module.exports = function rutasHabitaciones(db) {
     const filas = db.prepare(`
       SELECT h.*, t.nombre AS tipo,
              e.id AS estadia_id, e.salida_prevista, e.personas, g.nombre AS huesped,
-             (SELECT s.motivo FROM solicitudes_mantenimiento s WHERE s.habitacion_id = h.id AND s.estado = 'pendiente' LIMIT 1) AS solicitud_mantenimiento
+             (SELECT s.motivo FROM solicitudes_mantenimiento s WHERE s.habitacion_id = h.id AND s.estado = 'pendiente' LIMIT 1) AS solicitud_mantenimiento,
+             (SELECT MAX(l.fecha) FROM limpiezas l WHERE l.habitacion_id = h.id) AS ultima_limpieza
       FROM habitaciones h
       JOIN tipos_habitacion t ON t.id = h.tipo_id
       LEFT JOIN estadias e ON e.habitacion_id = h.id AND e.estado = 'activa'
@@ -102,6 +104,13 @@ module.exports = function rutasHabitaciones(db) {
     const limite = `${String(Math.floor(lim / 60)).padStart(2, '0')}:${String(lim % 60).padStart(2, '0')}:59`;
     for (const f of filas) {
       f.vencida = !!(f.estadia_id && `${f.salida_prevista} ${limite}` < t);
+    }
+    // El personal de limpieza no necesita ver datos de huéspedes ni precios
+    if (req.usuario.rol === 'limpieza') {
+      return res.json(filas.filter((f) => f.activa).map((f) => ({
+        id: f.id, numero: f.numero, piso: f.piso, tipo: f.tipo, estado: f.estado, estado_desde: f.estado_desde,
+        nota_estado: f.estado === 'mantenimiento' ? f.nota_estado : null, ultima_limpieza: f.ultima_limpieza, activa: f.activa,
+      })));
     }
     res.json(filas);
   }));
@@ -186,6 +195,11 @@ module.exports = function rutasHabitaciones(db) {
       throw new ErrorUsuario('Indique el motivo del mantenimiento (por ejemplo: "fuga en el baño").');
     }
     const t = ahora();
+    // "Limpieza terminada" (En limpieza → Disponible) se registra como limpieza y se revisa si hubo estadía
+    if (h.estado === 'limpieza' && nuevo === 'disponible') {
+      const r = transaccion(db, () => registrarLimpieza(db, h, req.usuario));
+      return res.json({ ok: true, alerta: r.alerta });
+    }
     transaccion(db, () => {
       db.prepare('UPDATE habitaciones SET estado = ?, nota_estado = ?, estado_desde = ? WHERE id = ?')
         .run(nuevo, nuevo === 'mantenimiento' ? nota : null, t, h.id);
@@ -197,6 +211,15 @@ module.exports = function rutasHabitaciones(db) {
       registrar(db, req.usuario.id, 'habitacion_estado', `Habitación ${h.numero}: ${ESTADOS[h.estado]} → ${ESTADOS[nuevo]}`, nota);
     });
     res.json({ ok: true });
+  }));
+
+  // ---------- "Limpié la habitación X" (rol limpieza, recepción y admin) ----------
+  r.post('/:id/limpia', ruta((req, res) => {
+    const h = buscarHab(req.params.id);
+    if (!h.activa) throw new ErrorUsuario('Esta habitación está desactivada.');
+    if (h.estado === 'mantenimiento') throw new ErrorUsuario(`La habitación ${h.numero} está en mantenimiento.`);
+    const r2 = transaccion(db, () => registrarLimpieza(db, h, req.usuario));
+    res.json({ ok: true, ...r2 });
   }));
 
   // ---------- Solicitudes de mantenimiento ----------

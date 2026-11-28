@@ -94,12 +94,27 @@ export async function vistaConfig() {
     aviso('Configuración del ticket guardada.');
   }, 'Guardar');
 
+  const confAlertas = formulario([
+    h('div', { class: 'fila' },
+      campo('Horas máximas "En limpieza"', h('input', { name: 'horas_max_limpieza', type: 'number', min: 1, max: 240, required: true, value: c.horas_max_limpieza || 3 }),
+        'Si una habitación pasa más tiempo en limpieza, se crea una alerta.'),
+      campo('Horas máximas en mantenimiento', h('input', { name: 'horas_max_mantenimiento', type: 'number', min: 1, max: 2000, required: true, value: c.horas_max_mantenimiento || 48 })),
+      campo('Salida anticipada (días)', h('input', { name: 'dias_checkout_anticipado', type: 'number', min: 1, max: 60, required: true, value: c.dias_checkout_anticipado || 1 }),
+        'Alerta si el check-out se hace estos días o más antes de lo previsto.')),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'horario_alertas_activo', checked: c.horario_alertas_activo === '1' }),
+      'Alertar operaciones fuera del horario normal (desactívelo si la recepción atiende las 24 horas)'),
+    h('div', { class: 'fila' },
+      campo('Horario normal desde', h('input', { name: 'horario_desde', type: 'time', required: true, value: c.horario_desde || '07:00' })),
+      campo('Horario normal hasta', h('input', { name: 'horario_hasta', type: 'time', required: true, value: c.horario_hasta || '23:00' }))),
+  ], async (d) => { await api('PUT', '/api/config', d); aviso('Configuración de alertas guardada.'); }, 'Guardar');
+
   await cargarRespaldos();
 
   return h('div', { class: 'config' },
     h('div', { class: 'encabezado' }, h('h1', {}, 'Configuración')),
     h('section', { class: 'panel' }, h('h2', {}, 'General'), general),
     h('section', { class: 'panel' }, h('h2', {}, 'Ticket'), confTicket),
+    h('section', { class: 'panel' }, h('h2', {}, 'Alertas'), confAlertas),
     h('section', { class: 'panel' }, h('h2', {}, 'Respaldos'), zonaRespaldos, h('h3', {}, 'Opciones de respaldo'), confRespaldos),
     h('section', { class: 'panel' },
       h('h2', {}, 'Código de recuperación'),

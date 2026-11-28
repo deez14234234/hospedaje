@@ -326,6 +326,56 @@ const migraciones = [
       throw new Error('La copia de los pagos no coincide. No se cambió nada.'); // la transacción se deshace
     }
   },
+
+  // 9) v1.1 Fase 4: rol "limpieza", registro de limpiezas y rondas de control.
+  //    Para aceptar el rol nuevo se reconstruye la tabla de usuarios (copiando todo).
+  Object.assign((db) => {
+    const antes = db.prepare('SELECT COUNT(*) n FROM usuarios').get().n;
+    db.exec(`
+      CREATE TABLE usuarios_nueva (
+        id INTEGER PRIMARY KEY,
+        usuario TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        nombre TEXT NOT NULL,
+        clave_hash TEXT NOT NULL,
+        rol TEXT NOT NULL CHECK (rol IN ('admin', 'recepcion', 'limpieza')),
+        activo INTEGER NOT NULL DEFAULT 1,
+        debe_cambiar_clave INTEGER NOT NULL DEFAULT 0,
+        creado TEXT NOT NULL,
+        ultimo_ingreso TEXT
+      );
+      INSERT INTO usuarios_nueva SELECT id, usuario, nombre, clave_hash, rol, activo, debe_cambiar_clave, creado, ultimo_ingreso FROM usuarios;
+      DROP TABLE usuarios;
+      ALTER TABLE usuarios_nueva RENAME TO usuarios;
+
+      CREATE TABLE limpiezas (
+        id INTEGER PRIMARY KEY,
+        habitacion_id INTEGER NOT NULL REFERENCES habitaciones(id),
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        estado_anterior TEXT NOT NULL,
+        con_estadia INTEGER NOT NULL      -- 1 = hubo check-out / cambio de habitación (o está ocupada); 0 = sospechoso
+      );
+      CREATE INDEX ix_limpiezas_hab ON limpiezas(habitacion_id, fecha);
+
+      CREATE TABLE rondas (
+        id INTEGER PRIMARY KEY,
+        fecha TEXT NOT NULL,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        nota TEXT
+      );
+      CREATE TABLE ronda_items (
+        ronda_id INTEGER NOT NULL REFERENCES rondas(id),
+        habitacion_id INTEGER NOT NULL REFERENCES habitaciones(id),
+        real TEXT NOT NULL CHECK (real IN ('ocupada', 'vacia')),
+        sistema TEXT NOT NULL,             -- estado en el tablero en ese momento
+        coincide INTEGER NOT NULL,
+        PRIMARY KEY (ronda_id, habitacion_id)
+      );
+    `);
+    if (db.prepare('SELECT COUNT(*) n FROM usuarios').get().n !== antes) throw new Error('La copia de usuarios no coincide. No se cambió nada.');
+    const rotas = db.prepare('PRAGMA foreign_key_check').all();
+    if (rotas.length) throw new Error(`Referencias rotas al actualizar (${rotas.length}). No se cambió nada.`);
+  }, { desactivarFK: true }),
 ];
 
 function migracion8(db) {
@@ -448,14 +498,20 @@ function respaldarAntesDeMigrar(db, ruta, version) {
 function migrar(db, hasta = migraciones.length) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   for (let i = version; i < hasta; i++) {
+    const m = migraciones[i];
+    // Algunas migraciones reconstruyen tablas a las que otras apuntan: se desactiva el control de
+    // referencias solo durante esa migración (la propia migración verifica que no quede nada roto).
+    if (m.desactivarFK) db.exec('PRAGMA foreign_keys = OFF');
     db.exec('BEGIN');
     try {
-      migraciones[i](db);
+      m(db);
       db.exec(`PRAGMA user_version = ${i + 1}`);
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');
       throw e;
+    } finally {
+      if (m.desactivarFK) db.exec('PRAGMA foreign_keys = ON');
     }
   }
 }

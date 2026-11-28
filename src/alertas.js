@@ -19,6 +19,14 @@ const TIPOS = {
   stock_negativo: 'Venta sin stock suficiente',
   stock_bajo: 'Stock bajo',
   inventario_diferencia: 'Diferencia en conteo de inventario',
+  limpieza_sin_estadia: 'Habitación limpiada sin estadía registrada',
+  ronda_ocupada_libre: 'Ronda: ocupada en la realidad, libre en el sistema',
+  ronda_vacia_ocupada: 'Ronda: vacía en la realidad, ocupada en el sistema',
+  limpieza_demorada: 'Habitación demorada en limpieza',
+  mantenimiento_demorado: 'Habitación demorada en mantenimiento',
+  respaldo_atrasado: 'Respaldo atrasado',
+  respaldo_usb: 'USB de respaldos no conectado',
+  fuera_de_horario: 'Operación fuera del horario normal',
 };
 
 /**

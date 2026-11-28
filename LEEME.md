@@ -300,16 +300,23 @@ En el check-out, si se marca **"Ajustar el monto"** y el total **baja**, aparece
 ### 12.4 Caja solo de ingresos
 La recepcionista **no puede sacar dinero** de la caja en el sistema: no existen gastos ni retiros. Lo único que resta son las **devoluciones a huéspedes** en el check-out (cuando pagaron de más).
 
-### 12.5 Alertas
+### 12.5 Panel de alertas
+Menú **Alertas** (solo el administrador). El número rojo junto a "Alertas" indica cuántas hay **sin revisar** (rojo si alguna es grave).
+
 El sistema guarda automáticamente como alerta:
 - descuentos (gravedad alta) y recargos en el check-out,
-- check-outs hechos 1 día o más antes de la salida prevista,
-- anulaciones de check-in y de pagos,
+- check-outs hechos 1 día o más antes de la salida prevista (configurable),
+- anulaciones de check-in, de pagos, de tickets y de consumos,
 - cierres de caja con diferencia (si falta dinero: gravedad alta),
-- contraseñas restablecidas, uso del código de recuperación o intentos fallidos,
+- diferencias en el conteo de inventario, ventas sin stock y stock bajo,
+- habitaciones en limpieza o mantenimiento por más de X horas (configurable: 3 h y 48 h),
+- **habitación limpiada sin estadía registrada** y diferencias de la **ronda de control**,
+- contraseñas restablecidas, uso del código de recuperación o intentos fallidos, respaldos restaurados,
+- operaciones fuera del horario normal (**desactivado**: el hotel atiende 24 horas; se activa en Configuración → Alertas),
+- respaldo atrasado (más de 26 horas) o USB de respaldos no conectado,
 - solicitudes de mantenimiento.
 
-(El panel para ver y revisar las alertas llega en una próxima fase de la versión 1.1.)
+Se puede filtrar por **fecha, estado (nuevas/revisadas), gravedad, tipo y usuario**. Cada alerta se marca como **"Revisada"** con un comentario opcional (por ejemplo, qué se averiguó). También se pueden seleccionar varias y marcarlas juntas.
 
 ### 12.6 Respaldo antes de cada actualización
 Cada vez que una versión nueva necesita cambiar la estructura de la base de datos, el sistema guarda antes una copia completa en `datos\antes-de-actualizar_vN_FECHA.db` (se guardan las últimas 10).
@@ -354,3 +361,16 @@ Cada vez que una versión nueva necesita cambiar la estructura de la base de dat
 **Stock:** si el sistema dice que no hay suficiente, aparece un aviso y hay que confirmar para vender igual (se avisa al administrador con una alerta). Cuando un producto llega a su stock mínimo, se crea una alerta de **stock bajo**.
 
 **Reporte:** **Reportes → Ventas de consumos** (por producto y periodo, con ganancia si se registró el costo). Se exporta a Excel.
+
+### 12.9 Rol "Limpieza" (opcional)
+Para el personal de limpieza, si lo hay. Se crea en **Usuarios → Nuevo usuario → Rol: Limpieza**.
+- Entra desde **su celular**, conectado al WiFi del hotel, con la misma dirección que la recepción (ver sección 4).
+- Solo ve la lista de habitaciones, **sin datos de huéspedes ni precios**. Primero aparecen las **"Por limpiar"**.
+- Toca **"✔ Limpié la 105"** y la habitación pasa de "En limpieza" a "Disponible". También puede registrar la limpieza de una habitación ocupada (servicio diario).
+- **Alerta:** si se marca como limpiada una habitación que **no tuvo check-out ni cambio de habitación desde la última limpieza**, y no está ocupada, se crea la alerta **"Habitación limpiada sin estadía registrada"** (puede significar que alguien se alojó sin registrarse). La misma revisión se aplica cuando la recepcionista marca "Limpieza terminada".
+
+### 12.10 Ronda de control (administrador, desde el celular)
+Menú **Ronda de control**. El administrador recorre el hotel y, en cada habitación, marca lo que **ve en la realidad**: **"Ocupada"** o **"Vacía"** (sin mirar el tablero). Al tocar **"Guardar ronda y comparar"**, el sistema compara con el tablero:
+- **Ocupada en la realidad pero libre en el sistema** → alerta **grave** (posible huésped sin registrar).
+- **Vacía en la realidad pero ocupada en el sistema** → alerta media (¿se fue sin check-out o solo salió?).
+Las rondas anteriores quedan listadas con su cantidad de diferencias.

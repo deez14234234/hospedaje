@@ -34,6 +34,14 @@ function crearApp(db) {
 
   api.use('/auth', require('./rutas/auth')(db));
   api.use(auth.requiereLogin());
+  // El rol "Limpieza" solo puede ver las habitaciones y marcar "Limpié la habitación X"
+  api.use((req, res, next) => {
+    if (req.usuario.rol !== 'limpieza') return next();
+    const permitido = (req.method === 'GET' && req.path === '/habitaciones')
+      || (req.method === 'POST' && /^\/habitaciones\/\d+\/limpia$/.test(req.path));
+    if (!permitido) return res.status(403).json({ error: 'Su usuario (Limpieza) no tiene acceso a esta sección.' });
+    next();
+  });
   api.use('/usuarios', auth.requiereAdmin, require('./rutas/usuarios')(db));
   api.use('/bitacora', auth.requiereAdmin, require('./rutas/bitacora')(db));
   api.use('/habitaciones', require('./rutas/habitaciones')(db));
@@ -47,6 +55,8 @@ function crearApp(db) {
   api.use('/tickets', require('./rutas/tickets')(db));
   api.use('/productos', require('./rutas/productos')(db));
   api.use('/ventas', require('./rutas/ventas')(db));
+  api.use('/alertas', auth.requiereAdmin, require('./rutas/alertas')(db));
+  api.use('/rondas', auth.requiereAdmin, require('./rutas/rondas')(db));
 
   api.use((req, res) => res.status(404).json({ error: 'No encontrado.' }));
   app.use('/api', api);

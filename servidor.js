@@ -9,6 +9,9 @@ const app = crearApp(db);
 // Respaldo automático diario (y al arrancar, si el último tiene más de 24 horas)
 require('./src/respaldos').programar(db);
 
+// Revisiones automáticas cada minuto (habitaciones demoradas, respaldo atrasado, USB no conectado)
+require('./src/vigilancia').programar(db);
+
 // Limpia sesiones vencidas cada hora
 setInterval(() => db.prepare('DELETE FROM sesiones WHERE expira < ?').run(Date.now()), 60 * 60 * 1000).unref();
 
