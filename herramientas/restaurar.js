@@ -7,6 +7,10 @@ const path = require('path');
 const readline = require('readline/promises');
 const { DatabaseSync } = require('node:sqlite');
 const { ahora, formatoFechaHora } = require('../src/tiempo');
+const { abrir } = require('../src/db');
+const { registrar } = require('../src/bitacora');
+const { crearAlerta } = require('../src/alertas');
+const rec = require('../src/recuperacion');
 
 const RAIZ = path.join(__dirname, '..');
 const DB = process.env.HOTEL_DB || path.join(RAIZ, 'datos', 'hotel.db');
@@ -73,6 +77,37 @@ function revisar(ruta) {
   }
 }
 
+/** Lee el código de recuperación (cifrado) guardado en una base de datos, o '' si no hay. */
+function leerHash(ruta) {
+  if (!fs.existsSync(ruta)) return '';
+  try {
+    const db = new DatabaseSync(ruta, { readOnly: true });
+    try { return rec.hashGuardado(db); } finally { db.close(); }
+  } catch {
+    return '';
+  }
+}
+
+/** Pide el código de recuperación (3 intentos). */
+async function pedirCodigo(hash) {
+  for (let i = 1; i <= 3; i++) {
+    const codigo = await preguntar(`Código de recuperación del administrador (intento ${i} de 3): `);
+    if (rec.verificarCodigo(codigo, hash)) return true;
+    console.log('Código incorrecto.\n');
+  }
+  return false;
+}
+
+/** Deja constancia (bitácora y alerta) en la base de datos indicada. */
+function dejarConstancia(ruta, tipo, detalle) {
+  try {
+    const db = abrir(ruta);
+    registrar(db, null, tipo, detalle);
+    crearAlerta(db, { tipo, gravedad: 'alta', detalle });
+    db.close();
+  } catch { /* si la base no se puede abrir, no hay dónde anotarlo */ }
+}
+
 async function main() {
   console.log('==============================================');
   console.log('  RESTAURAR UN RESPALDO');
@@ -82,6 +117,18 @@ async function main() {
     console.log('El sistema está ABIERTO. Ciérrelo primero (cierre la ventana negra del sistema)');
     console.log('y vuelva a hacer doble clic en restaurar.bat.');
     return 1;
+  }
+
+  // Sin el código de recuperación no se puede restaurar
+  const hashActual = leerHash(DB);
+  let codigoVerificado = false;
+  if (hashActual) {
+    if (!(await pedirCodigo(hashActual))) {
+      dejarConstancia(DB, 'codigo_recuperacion_fallido', 'Alguien intentó usar restaurar.bat con un código de recuperación incorrecto (3 intentos).');
+      console.log('No se cambió nada.');
+      return 1;
+    }
+    codigoVerificado = true;
   }
 
   let elegido = process.argv[2];
@@ -110,6 +157,16 @@ async function main() {
   } catch (e) {
     console.log(`No se puede usar ese archivo: ${e.message}`);
     return 1;
+  }
+
+  // Si la base actual no tiene código (o no existe), se usa el código guardado en el respaldo
+  if (!codigoVerificado) {
+    const hashRespaldo = leerHash(elegido);
+    if (hashRespaldo && !(await pedirCodigo(hashRespaldo))) {
+      console.log('No se cambió nada.');
+      return 1;
+    }
+    if (!hashRespaldo) console.log('(Todavía no hay código de recuperación generado: se permite restaurar por esta vez.)');
   }
 
   console.log(`\nRespaldo elegido: ${elegido}`);
@@ -141,6 +198,9 @@ async function main() {
   }
   fs.copyFileSync(elegido, DB);
   revisar(DB);
+  // Queda anotado en la base restaurada (se actualiza a la versión actual si el respaldo es antiguo)
+  dejarConstancia(DB, 'respaldo_restaurado', `Se restauró el respaldo ${path.basename(elegido)} con restaurar.bat`
+    + (codigoVerificado || leerHash(elegido) ? ' (con el código de recuperación)' : ''));
   console.log('\nLISTO: respaldo restaurado correctamente.');
   console.log('Ahora abra el sistema con iniciar.bat.');
   return 0;

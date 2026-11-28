@@ -30,6 +30,13 @@ const ACCIONES = {
   caja_cierre: 'Cierre de caja',
   reporte_excel: 'Reporte exportado',
   respaldo: 'Respaldo',
+  autorizacion_fallida: 'Autorización fallida',
+  mantenimiento_solicitar: 'Mantenimiento solicitado',
+  mantenimiento_aprobar: 'Mantenimiento aprobado',
+  mantenimiento_rechazar: 'Mantenimiento rechazado',
+  codigo_recuperacion_generar: 'Código de recuperación generado',
+  codigo_recuperacion_fallido: 'Código de recuperación incorrecto',
+  respaldo_restaurado: 'Respaldo restaurado',
 };
 
 export async function vistaBitacora() {

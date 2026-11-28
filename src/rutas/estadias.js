@@ -7,6 +7,7 @@ const { ruta, texto, entero, centimos, ErrorUsuario, transaccion } = require('..
 const { ahora, formatoFecha, formatoFechaHora } = require('../tiempo');
 const calculo = require('../calculo');
 const { guardarHuesped, estadiaActivaDe } = require('./huespedes');
+const { crearAlerta } = require('../alertas');
 
 const METODOS = { efectivo: 'Efectivo', yape: 'Yape', plin: 'Plin', tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
 const soles = (c) => `S/ ${(c / 100).toFixed(2)}`;
@@ -235,8 +236,12 @@ function rutasEstadias(db) {
       if (nueva.id === e.habitacion_id) throw new ErrorUsuario('Es la misma habitación.');
       const tramos = tramosDe(e.id);
       const tarifaActual = tramos[tramos.length - 1].tarifa;
-      const usarNueva = req.body.tarifa === 'nueva';
-      const tarifa = usarNueva ? nueva.precio : tarifaActual;
+      // Se cobra la tarifa de la habitación nueva. Mantener la anterior (si es distinta) solo lo decide el admin.
+      const mantener = req.body.tarifa === 'mantener' && nueva.precio !== tarifaActual;
+      if (mantener && req.usuario.rol !== 'admin') {
+        throw new ErrorUsuario('Solo el administrador puede mantener la tarifa anterior. Se cobra la tarifa de la nueva habitación.', 403);
+      }
+      const tarifa = mantener ? tarifaActual : nueva.precio;
       const nocheCambio = [calculo.nocheDe(t, conf), e.noche_inicio].sort().pop();
 
       db.prepare('INSERT INTO estadia_tramos (estadia_id, habitacion_id, tarifa, desde_noche, fecha, usuario_id) VALUES (?, ?, ?, ?, ?, ?)')
@@ -269,6 +274,8 @@ function rutasEstadias(db) {
     const ajuste = total - liq.total;
     const motivoAjuste = texto(req.body.motivo_ajuste, 'Motivo del ajuste', { max: 300 });
     if (ajuste !== 0 && !motivoAjuste) throw new ErrorUsuario('Cambió el monto: debe escribir el motivo del ajuste.');
+    // Bajar el total (descuento) necesita la autorización del administrador. Subirlo solo necesita el motivo.
+    const autorizador = ajuste < 0 ? auth.autorizacionAdmin(db, req, req.body.autorizacion, { registrar }) : null;
 
     const pendiente = total - liq.pagado; // > 0 cobrar, < 0 devolver
     const pagos = (Array.isArray(req.body.pagos) ? req.body.pagos : [])
@@ -287,8 +294,8 @@ function rutasEstadias(db) {
         else insertarPago.run(e.id, t, req.usuario.id, -p.monto, p.metodo, 'devolucion', p.referencia);
       }
       db.prepare(`UPDATE estadias SET estado = 'cerrada', salida = ?, noches = ?, total_calculado = ?, ajuste = ?,
-                  motivo_ajuste = ?, total = ?, usuario_salida = ? WHERE id = ?`)
-        .run(t, liq.noches, liq.total, ajuste, ajuste ? motivoAjuste : null, total, req.usuario.id, e.id);
+                  motivo_ajuste = ?, total = ?, usuario_salida = ?, autorizado_por = ? WHERE id = ?`)
+        .run(t, liq.noches, liq.total, ajuste, ajuste ? motivoAjuste : null, total, req.usuario.id, autorizador ? autorizador.id : null, e.id);
       ponerEstadoHab.run('limpieza', t, e.habitacion_id);
 
       let txt = `Habitación ${e.habitacion} · ${e.huesped} · ${liq.noches} noche(s) · total ${soles(total)}`;
@@ -297,9 +304,27 @@ function rutasEstadias(db) {
       insertarMov.run(e.id, 'checkout', t, req.usuario.id, txt, null);
       registrar(db, req.usuario.id, 'checkout', txt);
       if (ajuste) {
-        const aj = `Habitación ${e.habitacion} · ${e.huesped}: calculado ${soles(liq.total)} → cobrado ${soles(total)} (ajuste ${ajuste > 0 ? '+' : '−'}${soles(Math.abs(ajuste))})`;
+        const aj = `Habitación ${e.habitacion} · ${e.huesped}: calculado ${soles(liq.total)} → cobrado ${soles(total)} (ajuste ${ajuste > 0 ? '+' : '−'}${soles(Math.abs(ajuste))})`
+          + (autorizador ? ` · autorizado por ${autorizador.nombre}` : '');
         insertarMov.run(e.id, 'ajuste', t, req.usuario.id, aj, motivoAjuste);
         registrar(db, req.usuario.id, 'ajuste_monto', aj, motivoAjuste);
+        crearAlerta(db, {
+          tipo: ajuste < 0 ? 'descuento' : 'recargo',
+          gravedad: ajuste < 0 ? 'alta' : 'baja',
+          detalle: `${aj}. Motivo: ${motivoAjuste}`,
+          usuarioId: req.usuario.id, habitacionId: e.habitacion_id, estadiaId: e.id,
+        });
+      }
+      // Salida mucho antes de lo previsto (puede esconder una estadía cobrada "por fuera")
+      const conf = leerConfig(db);
+      const diasAntes = calculo.diasEntre(t.slice(0, 10), e.salida_prevista);
+      if (diasAntes >= Math.max(1, Number(conf.dias_checkout_anticipado) || 1)) {
+        crearAlerta(db, {
+          tipo: 'checkout_anticipado',
+          gravedad: 'media',
+          detalle: `Habitación ${e.habitacion} · ${e.huesped}: salió el ${formatoFecha(t)} y su salida prevista era el ${formatoFecha(e.salida_prevista)} (${diasAntes} día(s) antes).`,
+          usuarioId: req.usuario.id, habitacionId: e.habitacion_id, estadiaId: e.id,
+        });
       }
     });
     res.json({ ok: true, habitacion: e.habitacion });
@@ -321,6 +346,10 @@ function rutasEstadias(db) {
         + (pagos.length ? ` · se anularon ${pagos.length} pago(s) por ${soles(pagos.reduce((s, p) => s + p.monto, 0))}` : '');
       insertarMov.run(e.id, 'anulacion', t, req.usuario.id, txt, motivo);
       registrar(db, req.usuario.id, 'checkin_anular', txt, motivo);
+      crearAlerta(db, {
+        tipo: 'checkin_anulado', gravedad: 'media', detalle: `${txt}. Motivo: ${motivo}`,
+        usuarioId: req.usuario.id, habitacionId: e.habitacion_id, estadiaId: e.id,
+      });
     });
     res.json({ ok: true });
   }));

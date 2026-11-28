@@ -5,6 +5,11 @@ import {
 import { estado } from '../estado.js';
 import { formHuesped, buscadorHuesped } from '../componentes/huesped.js';
 
+/** Título de paso con número en círculo. */
+function paso(n, texto, nota) {
+  return h('h2', { class: 'paso' }, h('span', { class: 'paso-num' }, n), texto, nota ? h('span', { class: 'paso-nota' }, nota) : null);
+}
+
 export async function vistaCheckin({ params }) {
   const habitaciones = (await api('GET', '/api/habitaciones')).filter((x) => x.activa);
   const disponibles = habitaciones.filter((x) => x.estado === 'disponible');
@@ -86,7 +91,7 @@ export async function vistaCheckin({ params }) {
   const notas = h('input', { maxlength: 500, placeholder: 'Opcional' });
 
   // ---------- Resumen ----------
-  const resumen = h('div', { class: 'resumen-texto' });
+  const resumen = h('div', { class: 'res-cuerpo' });
   const error = h('div', { class: 'error-form' });
   const btnRegistrar = h('button', { type: 'button', class: 'primario grande', onclick: registrar }, 'Registrar check-in');
 
@@ -109,16 +114,16 @@ export async function vistaCheckin({ params }) {
     dibujarAcompanantes();
 
     const adelanto = aCentimos(adelantoMonto.value) || 0;
-    if (!habElegida) {
-      llenar(resumen, h('span', {}, `${noches} noche(s) · salida el ${fechaLarga(salida.value)} · `), h('strong', {}, 'Elija una habitación'));
-    } else {
-      const total = noches * habElegida.precio;
-      llenar(resumen, 
-        h('span', {}, `Habitación ${habElegida.numero} · ${noches} noche(s) × ${soles(habElegida.precio)} = `),
-        h('strong', {}, soles(total)),
-        adelanto > 0 ? h('span', {}, ` · Adelanto ${soles(adelanto)} · Saldo ${soles(total - adelanto)}`) : null,
-        h('div', { class: 'texto-suave' }, `Salida prevista: ${fechaLarga(salida.value)} a las ${estado.reglas.hora_checkout}`));
-    }
+    const total = habElegida ? noches * habElegida.precio : 0;
+    const filaRes = (etq, valor, clase = '') => h('div', { class: `res-fila ${clase}` }, h('span', {}, etq), h('strong', {}, valor));
+    llenar(resumen,
+      filaRes('Habitación', habElegida ? `${habElegida.numero} · ${habElegida.tipo}` : 'Elija una habitación', habElegida ? '' : 'pendiente'),
+      filaRes('Personas', personas),
+      filaRes('Noches', habElegida ? `${noches} × ${soles(habElegida.precio)}` : noches),
+      filaRes('Salida', `${fechaLarga(salida.value)}, ${estado.reglas.hora_checkout}`),
+      h('div', { class: 'res-total' }, h('span', {}, 'Total'), h('strong', {}, habElegida ? soles(total) : '—')),
+      adelanto > 0 ? filaRes('Adelanto', `− ${soles(adelanto)}`) : null,
+      adelanto > 0 && habElegida ? filaRes('Saldo', soles(total - adelanto), 'res-saldo') : null);
   }
 
   async function registrar() {
@@ -157,16 +162,18 @@ export async function vistaCheckin({ params }) {
 
   const raiz = h('div', { class: 'checkin' },
     h('div', { class: 'encabezado' },
-      h('h1', {}, 'Check-in'),
-      h('span', { class: 'texto-suave' }, `Primera noche: ${fechaLarga(noche)}`)),
+      h('div', {},
+        h('h1', {}, 'Check-in'),
+        h('p', { class: 'subtitulo' }, `Primera noche: ${fechaLarga(noche)}`))),
 
+    h('div', { class: 'checkin-layout' }, h('div', { class: 'checkin-pasos' },
     h('section', { class: 'panel' },
-      h('h2', {}, '1. Huésped titular'),
+      paso(1, 'Huésped titular'),
       buscador.el,
       titular.el),
 
     h('section', { class: 'panel' },
-      h('h2', {}, '2. Personas y noches'),
+      paso(2, 'Personas y noches'),
       h('div', { class: 'contadores' },
         contador('Personas', txtPersonas,
           () => { if (personas > 1) { personas--; actualizar(); } },
@@ -177,24 +184,27 @@ export async function vistaCheckin({ params }) {
         campo('Fecha de salida', salida))),
 
     h('section', { class: 'panel' },
-      h('h2', {}, '3. Habitación'),
+      paso(3, 'Habitación'),
       h('p', { class: 'texto-suave' }, 'Solo se muestran las habitaciones disponibles con capacidad suficiente.'),
       gridHab),
 
     seccionAcomp,
 
     h('section', { class: 'panel' },
-      h('h2', {}, '4. Adelanto (opcional)'),
-      h('div', { class: 'fila' },
+      paso(4, 'Adelanto', 'opcional'),
+      h('div', { class: 'fila-dinero' },
         campo('Monto (S/)', adelantoMonto),
         campo('Método de pago', adelantoMetodo),
         campo('N.º de operación', adelantoRef)),
-      campo('Notas de la estadía', notas)),
+      campo('Notas de la estadía', notas))),
 
-    h('div', { class: 'barra-resumen' }, resumen, error, btnRegistrar),
+    // Resumen fijo a la derecha (en pantallas chicas, barra fija abajo)
+    h('aside', { class: 'checkin-resumen' },
+      h('h3', {}, 'Resumen'),
+      resumen, error, btnRegistrar)),
   );
 
-  seccionAcomp.append(h('h2', {}, 'Acompañantes (opcional)'),
+  seccionAcomp.append(paso('+', 'Acompañantes', 'opcional'),
     h('p', { class: 'texto-suave' }, 'Puede registrar a quienes vienen con el titular.'), zonaAcomp);
 
   actualizar();

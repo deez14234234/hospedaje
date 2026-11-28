@@ -5,6 +5,7 @@ const { registrar } = require('../bitacora');
 const { ruta, texto, ErrorUsuario, transaccion } = require('../util');
 const { ahora, formatoFechaHora } = require('../tiempo');
 const { METODOS } = require('./estadias');
+const { crearAlerta } = require('../alertas');
 
 const soles = (c) => `S/ ${(c / 100).toFixed(2)}`;
 
@@ -56,6 +57,10 @@ module.exports = function rutasPagos(db) {
       db.prepare('UPDATE pagos SET anulado = 1, anulado_por = ?, anulado_fecha = ?, motivo_anulacion = ? WHERE id = ?')
         .run(req.usuario.id, ahora(), motivo, p.id);
       registrar(db, req.usuario.id, 'pago_anular', descripcion(p), motivo);
+      crearAlerta(db, {
+        tipo: 'pago_anulado', gravedad: 'media', detalle: `${descripcion(p)}. Motivo: ${motivo}`,
+        usuarioId: req.usuario.id, estadiaId: p.estadia_id,
+      });
     });
     res.json({ ok: true });
   }));

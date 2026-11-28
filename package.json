@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node servidor.js",
-    "test": "node --test pruebas/"
+    "test": "node --test \"pruebas/**/*.test.js\""
   },
   "engines": {
     "node": ">=22.13"

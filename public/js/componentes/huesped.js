@@ -16,9 +16,18 @@ export function formHuesped({ compacto = false, titulo = null } = {}) {
   let id = null;
   const lista = `nacionalidades-${++contadorListas}`;
 
-  const tipo = h('select', { onchange: () => { revisarNacionalidad(); buscarDocumento(); } },
-    Object.entries(TIPOS_DOC).map(([k, v]) => h('option', { value: k }, v)));
-  const numDoc = h('input', { maxlength: 20, autocomplete: 'off', inputmode: 'text', onchange: () => buscarDocumento() });
+  // Nombres cortos en la lista para que el cuadro sea angosto
+  const NOMBRES_CORTOS = { DNI: 'DNI', PASAPORTE: 'Pasaporte', CE: 'Carné ext. (CE)' };
+  const tipo = h('select', { onchange: () => { revisarNacionalidad(); ajustarTeclado(); buscarDocumento(); } },
+    Object.keys(TIPOS_DOC).map((k) => h('option', { value: k }, NOMBRES_CORTOS[k])));
+  const numDoc = h('input', { maxlength: 20, autocomplete: 'off', inputmode: 'numeric', placeholder: '8 números', onchange: () => buscarDocumento() });
+  // En tablets/celulares: teclado numérico para DNI, normal para pasaporte o CE
+  function ajustarTeclado() {
+    const dni = tipo.value === 'DNI';
+    numDoc.inputMode = dni ? 'numeric' : 'text';
+    numDoc.maxLength = dni ? 8 : 20;
+    numDoc.placeholder = dni ? '8 números' : '';
+  }
   const nombre = h('input', { maxlength: 120, autocomplete: 'off' });
   const nacionalidad = h('input', { maxlength: 60, list: lista, value: 'Peruana' });
   const telefono = h('input', { maxlength: 30, inputmode: 'tel', autocomplete: 'off' });
@@ -51,6 +60,7 @@ export function formHuesped({ compacto = false, titulo = null } = {}) {
   function cargar(x) {
     id = x.id;
     tipo.value = x.tipo_doc;
+    ajustarTeclado();
     numDoc.value = x.num_doc;
     nombre.value = x.nombre;
     nacionalidad.value = x.nacionalidad || '';
@@ -66,6 +76,7 @@ export function formHuesped({ compacto = false, titulo = null } = {}) {
   function limpiar(docInicial = '') {
     id = null;
     tipo.value = /^\d{8}$/.test(docInicial) || !docInicial ? 'DNI' : 'PASAPORTE';
+    ajustarTeclado();
     numDoc.value = docInicial;
     nombre.value = '';
     nacionalidad.value = tipo.value === 'DNI' ? 'Peruana' : '';
@@ -92,16 +103,18 @@ export function formHuesped({ compacto = false, titulo = null } = {}) {
   const el = h('div', { class: 'form-huesped' },
     h('datalist', { id: lista }, NACIONALIDADES.map((n) => h('option', { value: n }))),
     estadoSel,
-    h('div', { class: 'fila' },
+    // Anchos según lo que se escribe: documento angosto, nombre ancho
+    h('div', { class: `fila-doc ${compacto ? 'compacta' : ''}` },
       campo('Tipo de documento', tipo),
-      campo('Número de documento', numDoc),
-      campo('Nombre completo', nombre)),
+      campo('N.º de documento', numDoc),
+      h('div', { class: 'campo-nombre' }, campo('Nombre completo', nombre)),
+      compacto ? campo('Nacionalidad', nacionalidad) : null),
     aviso,
-    h('div', { class: 'fila' },
+    compacto ? null : h('div', { class: 'fila-contacto' },
       campo('Nacionalidad', nacionalidad),
-      compacto ? null : campo('Teléfono', telefono),
-      compacto ? null : campo('Correo', correo),
-      compacto ? null : campo('Procedencia', procedencia)),
+      campo('Teléfono', telefono),
+      campo('Procedencia', procedencia),
+      campo('Correo', correo)),
   );
 
   return {

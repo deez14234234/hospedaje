@@ -5,6 +5,7 @@ const { registrar } = require('../bitacora');
 const { ruta, texto, centimos, ErrorUsuario, transaccion } = require('../util');
 const { ahora, formatoFechaHora } = require('../tiempo');
 const { totalesPorMetodo } = require('../caja');
+const { crearAlerta } = require('../alertas');
 
 const soles = (c) => `S/ ${(c / 100).toFixed(2)}`;
 
@@ -69,6 +70,15 @@ module.exports = function rutasCaja(db) {
       registrar(db, req.usuario.id, 'caja_cierre',
         `Cierre #${id}: ${c.cantidad} pago(s), total ${soles(c.total)}, efectivo esperado ${soles(c.efectivo_esperado)}, contado ${soles(contado)}`
         + (diferencia ? `, diferencia ${diferencia > 0 ? '+' : '−'}${soles(Math.abs(diferencia))}` : ''), observacion);
+      if (diferencia) {
+        crearAlerta(db, {
+          tipo: 'caja_diferencia',
+          gravedad: diferencia < 0 ? 'alta' : 'media',
+          detalle: `Cierre #${id} de ${req.usuario.nombre}: efectivo esperado ${soles(c.efectivo_esperado)}, contado ${soles(contado)} `
+            + `(${diferencia < 0 ? 'falta' : 'sobra'} ${soles(Math.abs(diferencia))}). Observación: ${observacion}`,
+          usuarioId: req.usuario.id,
+        });
+      }
       return { id };
     });
     res.json({ ok: true, ...resultado });

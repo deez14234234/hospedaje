@@ -48,7 +48,11 @@ const CAMPOS = {
 module.exports = function rutasConfig(db) {
   const r = express.Router();
 
-  r.get('/', ruta((req, res) => res.json(leerConfig(db))));
+  r.get('/', ruta((req, res) => {
+    const c = leerConfig(db);
+    for (const k of Object.keys(c)) if (k.endsWith('_hash')) delete c[k]; // nunca se envían datos cifrados
+    res.json(c);
+  }));
 
   // Direcciones para entrar desde otros equipos de la red
   r.get('/red', ruta((req, res) => {

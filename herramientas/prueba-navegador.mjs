@@ -63,11 +63,21 @@ await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, devi
 await cmd('Page.navigate', { url: BASE });
 await esperarA(`document.querySelector('input[name=usuario]')`, 'pantalla de login');
 await ev(AYUDA);
+await foto('0-login');
 
 // Login + cambio de contraseña obligatorio
 await ev(`__poner(document.querySelector('input[name=usuario]'), 'admin'); __poner(document.querySelector('input[name=clave]'), 'admin'); __boton('Ingresar').click();`);
 await esperarA(`document.querySelectorAll('input[type=password]').length === 3`, 'pantalla de cambio de contraseña');
 await ev(`const p = document.querySelectorAll('input[type=password]'); __poner(p[0], 'admin'); __poner(p[1], 'clave123'); __poner(p[2], 'clave123'); __boton('Cambiar contraseña', document.querySelector('form')).click();`);
+// v1.1: pantalla obligatoria del código de recuperación
+await esperarA(`__boton('Crear mi código')`, 'pantalla del código de recuperación');
+await ev(`__boton('Crear mi código').click();`);
+await esperarA(`document.querySelector('.codigo-rec-valor')`, 'código mostrado');
+const codigoRec = await ev(`return document.querySelector('.codigo-rec-valor').textContent`);
+await foto('0b-codigo-recuperacion');
+await ev(`const c = document.querySelector('.codigo-rec input[type=checkbox]'); c.click();`);
+await ev(`__boton('Continuar').click();`);
+console.log('CÓDIGO DE RECUPERACIÓN MOSTRADO:', codigoRec);
 await esperarA(`document.querySelectorAll('button.hab').length === 22`, 'tablero con 22 habitaciones');
 await foto('1-tablero');
 
@@ -85,7 +95,7 @@ await ev(`
   const ins = document.querySelectorAll('.form-huesped input');
   __poner(ins[1], 'Juan Prueba Navegador');
   __poner(ins[3], '987654321');
-  __poner(ins[5], 'Arequipa');
+  __poner(ins[4], 'Arequipa'); // orden: documento, nombre, nacionalidad, teléfono, procedencia, correo
   // 2 personas, 2 noches
   __boton('+', document.querySelectorAll('.contador')[0]).click();
   __boton('+', document.querySelectorAll('.contador')[1]).click();
@@ -101,8 +111,21 @@ await ev(`
   __poner(ad, '50');
 `);
 await esperar(300);
+await ev(`window.scrollTo(0, 0)`);
+await foto('2a-checkin-titular');
+// Misma pantalla en un monitor grande (1920×1080) y en uno chico (1024×768)
+await cmd('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+await esperar(300);
+await foto('2c-checkin-1920');
+await cmd('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+await esperar(300);
+await foto('2d-checkin-1024');
+await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+await esperar(200);
+await ev(`window.scrollTo(0, document.body.scrollHeight)`);
+await esperar(200);
 await foto('2-checkin');
-const resumen = await ev(`return document.querySelector('.resumen-texto').textContent`);
+const resumen = await ev(`return document.querySelector('.res-cuerpo').textContent`);
 await ev(`__boton('Registrar check-in').click();`);
 await esperarA(`location.hash === '#/tablero' && document.querySelectorAll('button.hab.ocupada').length === 1`, 'check-in registrado y habitación ocupada');
 await esperar(300);
@@ -130,6 +153,11 @@ await esperarA(`document.querySelectorAll('dialog[open]').length === 0 && docume
 await ev(`location.hash = '#/huespedes'`);
 await esperarA(`document.querySelectorAll('tr.clic').length >= 2`, 'lista de huéspedes');
 await foto('6-huespedes');
+await ev(`document.querySelector('tr.clic').click();`);
+await esperarA(`document.querySelector('dialog[open] .form-huesped')`, 'ficha del huésped');
+await esperar(200);
+await foto('6b-ficha-huesped');
+await ev(`document.querySelectorAll('dialog').forEach(d => d.remove());`);
 
 // Caja: efectivo 50 (adelanto) + 20 (check-out) = 70, Yape 20, total 90. Cerrar contando S/ 70.
 await ev(`location.hash = '#/caja'`);

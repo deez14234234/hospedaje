@@ -1,5 +1,6 @@
 // Configuración general, respaldos y datos de red (solo admin).
 import { h, api, aviso, campo, datosForm, fechaHora, llenar } from '../util.js';
+import { regenerarCodigo } from './recuperacion.js';
 
 const kb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
@@ -80,6 +81,10 @@ export async function vistaConfig() {
     h('div', { class: 'encabezado' }, h('h1', {}, 'Configuración')),
     h('section', { class: 'panel' }, h('h2', {}, 'General'), general),
     h('section', { class: 'panel' }, h('h2', {}, 'Respaldos'), zonaRespaldos, h('h3', {}, 'Opciones de respaldo'), confRespaldos),
+    h('section', { class: 'panel' },
+      h('h2', {}, 'Código de recuperación'),
+      h('p', {}, 'Se necesita para usar "restablecer-clave.bat" y "restaurar.bat". Si lo perdió o cree que alguien más lo vio, genere uno nuevo: el anterior dejará de funcionar.'),
+      h('button', { type: 'button', class: 'primario', onclick: () => regenerarCodigo() }, 'Generar código nuevo')),
     h('section', { class: 'panel' },
       h('h2', {}, 'Entrar desde otros equipos'),
       h('p', {}, 'Desde otra PC, laptop o celular conectado a la misma red WiFi, abra el navegador y escriba:'),

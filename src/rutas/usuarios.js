@@ -5,6 +5,7 @@ const { registrar } = require('../bitacora');
 const { ruta, texto, ErrorUsuario, transaccion } = require('../util');
 const { ahora } = require('../tiempo');
 const { validarClaveNueva } = require('./auth');
+const { crearAlerta } = require('../alertas');
 
 const ROLES = { admin: 'Administrador', recepcion: 'Recepcionista' };
 
@@ -87,6 +88,11 @@ module.exports = function rutasUsuarios(db) {
         .run(auth.hashClave(req.body.clave), u.id);
       db.prepare('DELETE FROM sesiones WHERE usuario_id = ?').run(u.id);
       registrar(db, req.usuario.id, 'usuario_clave', `Restableció la contraseña de "${u.usuario}"`);
+      crearAlerta(db, {
+        tipo: 'clave_restablecida', gravedad: 'baja',
+        detalle: `${req.usuario.nombre} restableció la contraseña de "${u.usuario}" (${u.nombre}) desde el sistema.`,
+        usuarioId: req.usuario.id,
+      });
     });
     res.json({ ok: true });
   }));

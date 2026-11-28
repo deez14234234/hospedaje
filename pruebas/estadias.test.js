@@ -172,9 +172,10 @@ test('acompañantes, extensión, cambio de habitación con nueva tarifa, toleran
   // Si el total visto no coincide (pantalla vieja), pide revisar
   r = await recep('POST', `/api/estadias/${id}/checkout`, { total_visto: 25000, pagos: [{ metodo: 'efectivo', monto: 340 }] });
   assert.strictEqual(r.estado, 409);
-  // Con motivo sí, y queda en la bitácora
+  // Con motivo y autorización del admin (porque baja el total), y queda en la bitácora
   r = await recep('POST', `/api/estadias/${id}/checkout`, {
     total_visto: 34000, total: 300, motivo_ajuste: 'Se perdona la noche extra por demora del taxi', pagos: [{ metodo: 'tarjeta', monto: 300 }],
+    autorizacion: { usuario: 'admin', clave: 'admin123' },
   });
   assert.strictEqual(r.estado, 200, JSON.stringify(r.cuerpo));
   const bit = (await admin('GET', '/api/bitacora?texto=taxi')).cuerpo;

@@ -6,6 +6,7 @@ const { registrar } = require('../bitacora');
 const { ruta, texto, entero, centimos, ErrorUsuario, transaccion } = require('../util');
 const { ahora } = require('../tiempo');
 const { leerConfig } = require('../db');
+const { crearAlerta } = require('../alertas');
 
 const ESTADOS = {
   disponible: 'Disponible',
@@ -86,7 +87,8 @@ module.exports = function rutasHabitaciones(db) {
   r.get('/', ruta((req, res) => {
     const filas = db.prepare(`
       SELECT h.*, t.nombre AS tipo,
-             e.id AS estadia_id, e.salida_prevista, e.personas, g.nombre AS huesped
+             e.id AS estadia_id, e.salida_prevista, e.personas, g.nombre AS huesped,
+             (SELECT s.motivo FROM solicitudes_mantenimiento s WHERE s.habitacion_id = h.id AND s.estado = 'pendiente' LIMIT 1) AS solicitud_mantenimiento
       FROM habitaciones h
       JOIN tipos_habitacion t ON t.id = h.tipo_id
       LEFT JOIN estadias e ON e.habitacion_id = h.id AND e.estado = 'activa'
@@ -176,13 +178,91 @@ module.exports = function rutasHabitaciones(db) {
       throw new ErrorUsuario(`La habitación ${h.numero} está ocupada. Primero haga el check-out.`);
     }
     if (h.estado === nuevo) throw new ErrorUsuario(`La habitación ${h.numero} ya está "${ESTADOS[nuevo]}".`);
+    // Poner o quitar "Mantenimiento" es solo del administrador (la recepción puede solicitarlo)
+    if ((nuevo === 'mantenimiento' || h.estado === 'mantenimiento') && req.usuario.rol !== 'admin') {
+      throw new ErrorUsuario('Solo el administrador puede poner o quitar "Mantenimiento". Use "Solicitar mantenimiento".', 403);
+    }
     if (nuevo === 'mantenimiento' && !nota) {
       throw new ErrorUsuario('Indique el motivo del mantenimiento (por ejemplo: "fuga en el baño").');
     }
-    db.prepare('UPDATE habitaciones SET estado = ?, nota_estado = ?, estado_desde = ? WHERE id = ?')
-      .run(nuevo, nuevo === 'mantenimiento' ? nota : null, ahora(), h.id);
-    registrar(db, req.usuario.id, 'habitacion_estado',
-      `Habitación ${h.numero}: ${ESTADOS[h.estado]} → ${ESTADOS[nuevo]}`, nota);
+    const t = ahora();
+    transaccion(db, () => {
+      db.prepare('UPDATE habitaciones SET estado = ?, nota_estado = ?, estado_desde = ? WHERE id = ?')
+        .run(nuevo, nuevo === 'mantenimiento' ? nota : null, t, h.id);
+      // Si había una solicitud pendiente y el admin puso la habitación en mantenimiento, queda aprobada
+      if (nuevo === 'mantenimiento') {
+        db.prepare(`UPDATE solicitudes_mantenimiento SET estado = 'aprobada', resuelto_por = ?, resuelto_fecha = ?, comentario = 'Aprobada al poner en mantenimiento'
+                    WHERE habitacion_id = ? AND estado = 'pendiente'`).run(req.usuario.id, t, h.id);
+      }
+      registrar(db, req.usuario.id, 'habitacion_estado', `Habitación ${h.numero}: ${ESTADOS[h.estado]} → ${ESTADOS[nuevo]}`, nota);
+    });
+    res.json({ ok: true });
+  }));
+
+  // ---------- Solicitudes de mantenimiento ----------
+  const buscarSolicitud = (id) => {
+    const s = db.prepare(`SELECT s.*, h.numero, h.estado AS estado_hab FROM solicitudes_mantenimiento s
+                          JOIN habitaciones h ON h.id = s.habitacion_id WHERE s.id = ?`).get(Number(id));
+    if (!s) throw new ErrorUsuario('Solicitud no encontrada.', 404);
+    if (s.estado !== 'pendiente') throw new ErrorUsuario('Esta solicitud ya fue resuelta.');
+    return s;
+  };
+
+  r.post('/:id/solicitar-mantenimiento', ruta((req, res) => {
+    const h = buscarHab(req.params.id);
+    const motivo = texto(req.body.motivo, 'Motivo', { requerido: true, max: 300 });
+    if (h.estado === 'mantenimiento') throw new ErrorUsuario(`La habitación ${h.numero} ya está en mantenimiento.`);
+    if (db.prepare("SELECT 1 FROM solicitudes_mantenimiento WHERE habitacion_id = ? AND estado = 'pendiente'").get(h.id)) {
+      throw new ErrorUsuario(`Ya hay una solicitud de mantenimiento pendiente para la habitación ${h.numero}.`);
+    }
+    const t = ahora();
+    const id = transaccion(db, () => {
+      const info = db.prepare('INSERT INTO solicitudes_mantenimiento (habitacion_id, motivo, fecha, solicitado_por) VALUES (?, ?, ?, ?)')
+        .run(h.id, motivo, t, req.usuario.id);
+      registrar(db, req.usuario.id, 'mantenimiento_solicitar', `Habitación ${h.numero}: ${motivo}`);
+      crearAlerta(db, {
+        tipo: 'mantenimiento_solicitado', gravedad: 'baja',
+        detalle: `${req.usuario.nombre} solicitó mantenimiento para la habitación ${h.numero}: ${motivo}`,
+        usuarioId: req.usuario.id, habitacionId: h.id,
+      });
+      return Number(info.lastInsertRowid);
+    });
+    res.json({ ok: true, id });
+  }));
+
+  r.get('/solicitudes', ruta((req, res) => {
+    const estado = ['pendiente', 'aprobada', 'rechazada'].includes(req.query.estado) ? req.query.estado : 'pendiente';
+    res.json(db.prepare(`
+      SELECT s.*, h.numero, u.nombre AS solicitante, r.nombre AS resolvio
+      FROM solicitudes_mantenimiento s JOIN habitaciones h ON h.id = s.habitacion_id
+      JOIN usuarios u ON u.id = s.solicitado_por LEFT JOIN usuarios r ON r.id = s.resuelto_por
+      WHERE s.estado = ? ORDER BY s.id DESC LIMIT 200`).all(estado));
+  }));
+
+  r.post('/solicitudes/:id/aprobar', auth.requiereAdmin, ruta((req, res) => {
+    const s = buscarSolicitud(req.params.id);
+    const comentario = texto(req.body.comentario, 'Comentario', { max: 300 });
+    if (s.estado_hab === 'ocupada') {
+      throw new ErrorUsuario(`La habitación ${s.numero} está ocupada. Cambie al huésped de habitación o espere su salida, y luego apruebe.`);
+    }
+    const t = ahora();
+    transaccion(db, () => {
+      db.prepare("UPDATE solicitudes_mantenimiento SET estado = 'aprobada', resuelto_por = ?, resuelto_fecha = ?, comentario = ? WHERE id = ?")
+        .run(req.usuario.id, t, comentario, s.id);
+      db.prepare("UPDATE habitaciones SET estado = 'mantenimiento', nota_estado = ?, estado_desde = ? WHERE id = ?").run(s.motivo, t, s.habitacion_id);
+      registrar(db, req.usuario.id, 'mantenimiento_aprobar', `Habitación ${s.numero}: ${s.motivo}`, comentario);
+    });
+    res.json({ ok: true });
+  }));
+
+  r.post('/solicitudes/:id/rechazar', auth.requiereAdmin, ruta((req, res) => {
+    const s = buscarSolicitud(req.params.id);
+    const comentario = texto(req.body.comentario, 'Comentario', { max: 300 });
+    transaccion(db, () => {
+      db.prepare("UPDATE solicitudes_mantenimiento SET estado = 'rechazada', resuelto_por = ?, resuelto_fecha = ?, comentario = ? WHERE id = ?")
+        .run(req.usuario.id, ahora(), comentario, s.id);
+      registrar(db, req.usuario.id, 'mantenimiento_rechazar', `Habitación ${s.numero}: ${s.motivo}`, comentario);
+    });
     res.json({ ok: true });
   }));
 

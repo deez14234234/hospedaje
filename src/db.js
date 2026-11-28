@@ -236,11 +236,75 @@ const migraciones = [
     const insertar = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
     for (const k of ['ultimo_respaldo', 'ultimo_respaldo_auto', 'ultimo_respaldo_archivo', 'ultimo_respaldo_error']) insertar.run(k, '');
   },
+
+  // 6) v1.1 Fase 1: alertas, solicitudes de mantenimiento, autorizaciones y código de recuperación
+  (db) => {
+    db.exec(`
+      CREATE TABLE alertas (
+        id INTEGER PRIMARY KEY,
+        fecha TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        gravedad TEXT NOT NULL CHECK (gravedad IN ('alta', 'media', 'baja')),
+        titulo TEXT NOT NULL,
+        detalle TEXT,
+        usuario_id INTEGER REFERENCES usuarios(id),       -- quién hizo la operación
+        habitacion_id INTEGER REFERENCES habitaciones(id),
+        estadia_id INTEGER REFERENCES estadias(id),
+        referencia TEXT,                                  -- evita repetir la misma alerta automática
+        revisada INTEGER NOT NULL DEFAULT 0,
+        revisada_por INTEGER REFERENCES usuarios(id),
+        revisada_fecha TEXT,
+        comentario TEXT
+      );
+      CREATE INDEX ix_alertas_fecha ON alertas(fecha);
+      CREATE INDEX ix_alertas_revisada ON alertas(revisada);
+      CREATE UNIQUE INDEX ux_alertas_referencia ON alertas(referencia) WHERE referencia IS NOT NULL;
+
+      CREATE TABLE solicitudes_mantenimiento (
+        id INTEGER PRIMARY KEY,
+        habitacion_id INTEGER NOT NULL REFERENCES habitaciones(id),
+        motivo TEXT NOT NULL,
+        fecha TEXT NOT NULL,
+        solicitado_por INTEGER NOT NULL REFERENCES usuarios(id),
+        estado TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'rechazada')),
+        resuelto_por INTEGER REFERENCES usuarios(id),
+        resuelto_fecha TEXT,
+        comentario TEXT
+      );
+      CREATE INDEX ix_solicitudes_estado ON solicitudes_mantenimiento(estado);
+
+      ALTER TABLE estadias ADD COLUMN autorizado_por INTEGER REFERENCES usuarios(id);
+    `);
+    const insertar = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
+    const valores = {
+      codigo_recuperacion_hash: '',     // vacío = el admin aún no generó su código
+      dias_checkout_anticipado: '1',    // alerta si sale N días o más antes de lo previsto
+      horas_max_limpieza: '3',
+      horas_max_mantenimiento: '48',
+      horario_alertas_activo: '0',      // el hotel atiende 24 h: desactivado
+      horario_desde: '07:00',
+      horario_hasta: '23:00',
+    };
+    for (const [k, v] of Object.entries(valores)) insertar.run(k, v);
+  },
 ];
 
-function migrar(db) {
+/** Antes de actualizar la base de datos, guarda una copia completa (por si algo sale mal). */
+function respaldarAntesDeMigrar(db, ruta, version) {
+  const carpeta = path.dirname(ruta);
+  const marca = ahora().replace(/[: ]/g, '-');
+  const destino = path.join(carpeta, `antes-de-actualizar_v${version}_${marca}.db`);
+  db.exec(`VACUUM INTO '${destino.replace(/'/g, "''")}'`);
+  console.log(`Respaldo antes de actualizar la base de datos: ${destino}`);
+  // Se guardan solo las últimas 10 copias de este tipo
+  const viejas = fs.readdirSync(carpeta).filter((f) => /^antes-de-actualizar_v\d+_.+\.db$/.test(f)).sort().reverse().slice(10);
+  for (const f of viejas) { try { fs.unlinkSync(path.join(carpeta, f)); } catch { /* en uso */ } }
+  return destino;
+}
+
+function migrar(db, hasta = migraciones.length) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
-  for (let i = version; i < migraciones.length; i++) {
+  for (let i = version; i < hasta; i++) {
     db.exec('BEGIN');
     try {
       migraciones[i](db);
@@ -253,11 +317,14 @@ function migrar(db) {
   }
 }
 
-function abrir(ruta = process.env.HOTEL_DB || RUTA_POR_DEFECTO) {
+/** Abre la base de datos y la actualiza. hastaVersion solo se usa en las pruebas automáticas. */
+function abrir(ruta = process.env.HOTEL_DB || RUTA_POR_DEFECTO, { hastaVersion = migraciones.length } = {}) {
   if (ruta !== ':memory:') fs.mkdirSync(path.dirname(ruta), { recursive: true });
   const db = new DatabaseSync(ruta);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-  migrar(db);
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  if (ruta !== ':memory:' && version > 0 && version < hastaVersion) respaldarAntesDeMigrar(db, ruta, version);
+  migrar(db, hastaVersion);
   return db;
 }
 
@@ -267,4 +334,4 @@ function leerConfig(db) {
   return conf;
 }
 
-module.exports = { abrir, leerConfig, RUTA_POR_DEFECTO };
+module.exports = { abrir, leerConfig, RUTA_POR_DEFECTO, VERSION_ACTUAL: migraciones.length };

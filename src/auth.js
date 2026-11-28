@@ -108,7 +108,32 @@ function limpiarFallos(clave) {
   intentos.delete(clave);
 }
 
+/**
+ * Autorización del administrador para una operación sensible (por ejemplo, bajar el total).
+ * Si quien opera ya es admin, no se pide nada. Si no, "datos" debe traer { usuario, clave } de un admin activo.
+ * Devuelve { id, nombre, usuario } del admin que autoriza. Si falla, lanza un error 403 con requiereAutorizacion.
+ */
+function autorizacionAdmin(db, req, datos, { registrar } = {}) {
+  const { ErrorUsuario } = require('./util');
+  if (req.usuario.rol === 'admin') return { id: req.usuario.id, nombre: req.usuario.nombre, usuario: req.usuario.usuario };
+  const pedir = (msg) => new ErrorUsuario(msg, 403, { requiereAutorizacion: true });
+  if (!datos || !datos.usuario || !datos.clave) {
+    throw pedir('Esta operación necesita la autorización del administrador: escriba su usuario y contraseña.');
+  }
+  const claveBloqueo = `autorizacion|${String(datos.usuario).toLowerCase()}`;
+  const minutos = estaBloqueado(claveBloqueo);
+  if (minutos) throw pedir(`Demasiados intentos fallidos. Espere ${minutos} minuto(s).`);
+  const u = db.prepare('SELECT * FROM usuarios WHERE usuario = ?').get(String(datos.usuario));
+  if (!u || u.rol !== 'admin' || !u.activo || !verificarClave(String(datos.clave), u.clave_hash)) {
+    registrarFallo(claveBloqueo);
+    if (registrar) registrar(db, req.usuario.id, 'autorizacion_fallida', `Intento de autorización con el usuario "${datos.usuario}"`);
+    throw pedir('Usuario o contraseña del administrador incorrectos (debe ser un administrador activo).');
+  }
+  limpiarFallos(claveBloqueo);
+  return { id: u.id, nombre: u.nombre, usuario: u.usuario };
+}
+
 module.exports = {
   hashClave, verificarClave, crearSesion, cerrarSesion, cargarSesion,
-  requiereLogin, requiereAdmin, estaBloqueado, registrarFallo, limpiarFallos,
+  requiereLogin, requiereAdmin, estaBloqueado, registrarFallo, limpiarFallos, autorizacionAdmin,
 };

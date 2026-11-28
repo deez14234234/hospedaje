@@ -66,9 +66,11 @@ test('estados: limpieza, disponible y mantenimiento (con motivo)', async () => {
   assert.strictEqual(r.estado, 200);
   r = await recep('POST', `/api/habitaciones/${x.id}/estado`, { estado: 'disponible' });
   assert.strictEqual(r.estado, 200);
-  r = await recep('POST', `/api/habitaciones/${x.id}/estado`, { estado: 'mantenimiento' });
-  assert.strictEqual(r.estado, 400, 'mantenimiento exige motivo');
   r = await recep('POST', `/api/habitaciones/${x.id}/estado`, { estado: 'mantenimiento', nota: 'Fuga en el baño' });
+  assert.strictEqual(r.estado, 403, 'solo el admin pone mantenimiento');
+  r = await admin('POST', `/api/habitaciones/${x.id}/estado`, { estado: 'mantenimiento' });
+  assert.strictEqual(r.estado, 400, 'mantenimiento exige motivo');
+  r = await admin('POST', `/api/habitaciones/${x.id}/estado`, { estado: 'mantenimiento', nota: 'Fuga en el baño' });
   assert.strictEqual(r.estado, 200);
   r = await recep('POST', `/api/habitaciones/${x.id}/estado`, { estado: 'ocupada' });
   assert.strictEqual(r.estado, 400, '"ocupada" solo se pone con check-in');

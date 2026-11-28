@@ -1,4 +1,5 @@
 import { h, api, campo } from '../util.js';
+import { icono } from '../iconos.js';
 
 export function vistaLogin(alIngresar) {
   const usuario = h('input', { name: 'usuario', autocomplete: 'username', required: true, autofocus: true });
@@ -31,6 +32,7 @@ export function vistaLogin(alIngresar) {
   setTimeout(() => usuario.focus(), 0);
   return h('div', { class: 'login' },
     h('div', { class: 'panel' },
+      icono('hotel', 'login-logo'),
       h('h1', {}, 'Recepción'),
       h('p', { class: 'sub' }, 'Ingrese con su usuario y contraseña'),
       form));

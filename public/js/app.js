@@ -11,20 +11,22 @@ import { vistaUsuarios } from './vistas/usuarios.js';
 import { vistaBitacora } from './vistas/bitacora.js';
 import { vistaAdminHabitaciones } from './vistas/admin-habitaciones.js';
 import { vistaConfig } from './vistas/config.js';
+import { icono } from './iconos.js';
+import { vistaCodigoPendiente } from './vistas/recuperacion.js';
 
 const app = document.getElementById('app');
 
 // Pantallas del menú. soloAdmin = solo las ve el administrador.
 const pantallas = [
-  { ruta: 'tablero', titulo: 'Tablero', vista: vistaTablero },
-  { ruta: 'checkin', titulo: '+ Check-in', vista: vistaCheckin },
-  { ruta: 'huespedes', titulo: 'Huéspedes', vista: vistaHuespedes },
-  { ruta: 'caja', titulo: 'Caja', vista: vistaCaja },
-  { ruta: 'reportes', titulo: 'Reportes', vista: vistaReportes, soloAdmin: true },
-  { ruta: 'habitaciones', titulo: 'Habitaciones y precios', vista: vistaAdminHabitaciones, soloAdmin: true },
-  { ruta: 'usuarios', titulo: 'Usuarios', vista: vistaUsuarios, soloAdmin: true },
-  { ruta: 'bitacora', titulo: 'Bitácora', vista: vistaBitacora, soloAdmin: true },
-  { ruta: 'config', titulo: 'Configuración', vista: vistaConfig, soloAdmin: true },
+  { ruta: 'tablero', titulo: 'Tablero', icono: 'tablero', vista: vistaTablero },
+  { ruta: 'checkin', titulo: 'Check-in', icono: 'checkin', vista: vistaCheckin },
+  { ruta: 'huespedes', titulo: 'Huéspedes', icono: 'huespedes', vista: vistaHuespedes },
+  { ruta: 'caja', titulo: 'Caja', icono: 'caja', vista: vistaCaja },
+  { ruta: 'reportes', titulo: 'Reportes', icono: 'reportes', vista: vistaReportes, soloAdmin: true, grupo: 'Administración' },
+  { ruta: 'habitaciones', titulo: 'Habitaciones y precios', icono: 'habitaciones', vista: vistaAdminHabitaciones, soloAdmin: true },
+  { ruta: 'usuarios', titulo: 'Usuarios', icono: 'usuarios', vista: vistaUsuarios, soloAdmin: true },
+  { ruta: 'bitacora', titulo: 'Bitácora', icono: 'bitacora', vista: vistaBitacora, soloAdmin: true },
+  { ruta: 'config', titulo: 'Configuración', icono: 'config', vista: vistaConfig, soloAdmin: true },
 ];
 
 async function iniciar() {
@@ -33,12 +35,16 @@ async function iniciar() {
     estado.usuario = yo.usuario;
     estado.hotel = yo.hotel || 'Hotel';
     estado.reglas = yo.reglas || estado.reglas;
+    estado.codigoPendiente = !!yo.codigo_pendiente;
     document.title = `Recepción · ${estado.hotel}`;
   } catch {
     estado.usuario = null;
   }
   if (!estado.usuario) return mostrarLogin();
   if (estado.usuario.debe_cambiar_clave) return mostrarCambioObligatorio();
+  if (estado.codigoPendiente) {
+    return llenar(app, vistaCodigoPendiente({ alTerminar: () => { estado.codigoPendiente = false; mostrarSistema(); } }));
+  }
   mostrarSistema();
 }
 
@@ -66,18 +72,25 @@ let menu;
 
 function mostrarSistema() {
   const u = estado.usuario;
+  const iniciales = u.nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
   menu = h('nav', { class: 'menu' });
   contenedor = h('main');
-  llenar(app, 
-    h('header', { class: 'barra' },
-      h('span', { class: 'hotel' }, estado.hotel),
-      h('span', { class: 'quien' }, `${u.nombre} · ${u.rol === 'admin' ? 'Administrador' : 'Recepcionista'}`),
-      h('button', { onclick: () => cambiarClaveVoluntario() }, 'Cambiar contraseña'),
-      h('button', { onclick: salir }, 'Salir'),
-    ),
-    menu,
+  llenar(app, h('div', { class: 'layout' },
+    h('aside', { class: 'lateral' },
+      h('div', { class: 'marca' },
+        icono('hotel', 'marca-icono'),
+        h('div', { class: 'marca-texto' }, h('strong', {}, estado.hotel), h('span', {}, 'Recepción'))),
+      menu,
+      h('div', { class: 'usuario-caja' },
+        h('div', { class: 'avatar' }, iniciales),
+        h('div', { class: 'usuario-info' },
+          h('strong', {}, u.nombre),
+          h('span', {}, u.rol === 'admin' ? 'Administrador' : 'Recepcionista')),
+        h('div', { class: 'usuario-acciones' },
+          h('button', { class: 'btn-icono', title: 'Cambiar contraseña', 'aria-label': 'Cambiar contraseña', onclick: () => cambiarClaveVoluntario() }, icono('llave')),
+          h('button', { class: 'btn-icono', title: 'Salir', 'aria-label': 'Salir', onclick: salir }, icono('salir'))))),
     contenedor,
-  );
+  ));
   navegar();
 }
 
@@ -95,8 +108,11 @@ async function navegar() {
   const [ruta, consulta] = (location.hash.replace(/^#\/?/, '') || 'tablero').split('?');
   const pantalla = disponibles.find((p) => p.ruta === ruta) || disponibles[0];
 
-  llenar(menu, ...disponibles.map((p) =>
-    h('a', { href: `#/${p.ruta}`, class: p === pantalla ? 'activo' : '' }, p.titulo)));
+  llenar(menu, disponibles.map((p) => [
+    p.grupo ? h('div', { class: 'menu-grupo' }, p.grupo) : null,
+    h('a', { href: `#/${p.ruta}`, class: p === pantalla ? 'activo' : '' }, icono(p.icono), h('span', {}, p.titulo)),
+  ]));
+  window.scrollTo(0, 0);
 
   llenar(contenedor, h('p', { class: 'cargando' }, 'Cargando…'));
   try {

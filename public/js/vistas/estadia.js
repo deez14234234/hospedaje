@@ -4,6 +4,7 @@ import {
   selectMetodo, aCentimos, confirmar, METODOS, llenar,
 } from '../util.js';
 import { esAdmin } from '../estado.js';
+import { solicitarMantenimiento } from './tablero.js';
 import { TIPOS_DOC } from '../componentes/huesped.js';
 
 const TIPOS_MOV = {
@@ -60,6 +61,7 @@ export async function abrirEstadia(id, alCambiar = () => {}) {
         h('div', { class: 'botones dos' },
           h('button', { type: 'button', class: 'grande', onclick: async () => { if (await extender(e)) hecho(cerrar); } }, 'Extender estadía'),
           h('button', { type: 'button', class: 'grande', onclick: async () => { if (await cambiarHabitacion(e)) hecho(cerrar); } }, 'Cambiar de habitación')),
+        h('button', { type: 'button', onclick: () => solicitarMantenimiento({ id: e.habitacion_id, numero: e.habitacion }) }, '🔧 Reportar un problema (solicitar mantenimiento)'),
         esAdmin() ? h('button', { type: 'button', class: 'peligro', onclick: async () => { if (await anular(e)) hecho(cerrar); } }, 'Anular check-in (registro equivocado)') : null,
       ) : null,
 
@@ -101,7 +103,7 @@ async function registrarPago(e) {
         fila('Pagado hasta ahora', soles(e.pagado)),
         fila(`Estimado (${e.noches_previstas} noche(s) hasta el ${fecha(e.salida_prevista)})`, soles(e.estimado)),
         fila('Saldo estimado', h('strong', {}, soles(e.saldo_estimado))))),
-      h('div', { class: 'fila', style: { marginTop: '1rem' } },
+      h('div', { class: 'fila-dinero', style: { marginTop: '1rem' } },
         campo('Monto (S/)', monto), campo('Método de pago', metodo), campo('N.º de operación', ref)),
     ],
     alGuardar: async () => {
@@ -156,12 +158,26 @@ async function checkout(e) {
   const zona = h('div');
   const ajustar = h('input', { type: 'checkbox', onchange: () => dibujar() });
   const totalFinal = h('input', { type: 'number', min: 0, step: '0.01', oninput: () => dibujarPagos() });
-  const motivo = h('textarea', { maxlength: 300, placeholder: 'Ejemplo: descuento por cliente frecuente' });
-  const zonaAjuste = h('div', { class: 'ajuste' }, campo('Total a cobrar (S/)', totalFinal), campo('Motivo del ajuste (obligatorio)', motivo));
+  const motivo = h('textarea', { maxlength: 300, placeholder: 'Ejemplo: consumo de frigobar no registrado' });
+  // Bajar el total (descuento) necesita la autorización del admin en esta misma pantalla
+  const authUsuario = h('input', { autocomplete: 'off', placeholder: 'Usuario' });
+  const authClave = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Contraseña' });
+  const zonaAutorizacion = h('div', { class: 'autorizacion', hidden: true },
+    h('div', { class: 'autorizacion-titulo' }, '🔒 Bajar el total necesita la autorización del administrador'),
+    h('p', { class: 'texto-suave' }, 'El administrador debe escribir su usuario y contraseña aquí. Quedará registrado quién autorizó.'),
+    h('div', { class: 'fila' }, campo('Usuario del administrador', authUsuario), campo('Contraseña del administrador', authClave)));
+  const zonaAjuste = h('div', { class: 'ajuste' },
+    h('div', { class: 'fila-dinero' }, campo('Total a cobrar (S/)', totalFinal)),
+    campo('Motivo del ajuste (obligatorio)', motivo),
+    zonaAutorizacion);
   const zonaPagos = h('div');
   let filasPago = [];
 
   const totalACobrar = () => (ajustar.checked ? aCentimos(totalFinal.value) : liq.total);
+  const necesitaAutorizacion = () => {
+    const t = totalACobrar();
+    return !esAdmin() && ajustar.checked && Number.isFinite(t) && t < liq.total;
+  };
 
   function nuevaFila(monto, metodo = 'efectivo') {
     const m = h('input', { type: 'number', min: 0, step: '0.01', value: (monto / 100).toFixed(2) });
@@ -171,6 +187,7 @@ async function checkout(e) {
   }
 
   function dibujarPagos() {
+    zonaAutorizacion.hidden = !necesitaAutorizacion();
     const total = totalACobrar();
     if (!Number.isFinite(total) || total < 0) {
       llenar(zonaPagos, h('p', { class: 'error-form' }, 'Escriba un total válido.'));
@@ -244,15 +261,21 @@ async function checkout(e) {
       const total = totalACobrar();
       if (!Number.isFinite(total) || total < 0) throw new Error('Escriba un total válido.');
       if (ajustar.checked && total !== liq.total && !motivo.value.trim()) throw new Error('Escriba el motivo del ajuste.');
+      if (necesitaAutorizacion() && (!authUsuario.value.trim() || !authClave.value)) {
+        authUsuario.focus();
+        throw new Error('Falta la autorización del administrador (usuario y contraseña).');
+      }
       const cuerpo = {
         total_visto: liq.total,
         total: ajustar.checked ? (total / 100).toFixed(2) : null,
         motivo_ajuste: motivo.value,
         pagos: filasPago.map((f) => ({ metodo: f.met.value, monto: f.m.value, referencia: f.ref.value })),
+        autorizacion: necesitaAutorizacion() ? { usuario: authUsuario.value.trim(), clave: authClave.value } : undefined,
       };
       try {
         await api('POST', `/api/estadias/${e.id}/checkout`, cuerpo);
       } catch (err) {
+        if (err.datos && err.datos.requiereAutorizacion) { authClave.value = ''; zonaAutorizacion.hidden = false; }
         if (err.estado === 409 && err.datos && err.datos.liquidacion) {
           liq = err.datos.liquidacion;
           filasPago = [];
@@ -300,8 +323,9 @@ async function cambiarHabitacion(e) {
   const grid = h('div', { class: 'cuadricula elegir' });
   const opcionTarifa = h('div');
   const motivo = h('input', { maxlength: 300, placeholder: 'Ejemplo: no funciona la ducha' });
-  const mantener = h('input', { type: 'radio', name: 'tarifa', value: 'mantener', checked: true });
-  const nuevaTarifa = h('input', { type: 'radio', name: 'tarifa', value: 'nueva' });
+  // Por defecto se cobra la tarifa de la nueva habitación. Solo el admin puede mantener la anterior.
+  const nuevaTarifa = h('input', { type: 'radio', name: 'tarifa', value: 'nueva', checked: true });
+  const mantener = h('input', { type: 'radio', name: 'tarifa', value: 'mantener' });
 
   function dibujar() {
     llenar(grid, ...libres.map((x) => h('button', {
@@ -310,11 +334,12 @@ async function cambiarHabitacion(e) {
       onclick: () => { elegida = x; dibujar(); },
     }, h('span', { class: 'hab-num' }, x.numero), h('span', { class: 'hab-tipo' }, `${x.tipo} · ${x.capacidad} pers.`), h('span', { class: 'hab-estado' }, soles(x.precio)))));
     if (elegida && elegida.precio !== e.tarifa_actual) {
-      llenar(opcionTarifa, 
-        h('p', {}, h('strong', {}, 'La nueva habitación tiene otro precio. ¿Qué tarifa se cobra desde ahora?')),
-        h('label', { class: 'check' }, mantener, `Mantener la tarifa actual (${soles(e.tarifa_actual)})`),
-        h('label', { class: 'check' }, nuevaTarifa, `Usar la tarifa de la habitación ${elegida.numero} (${soles(elegida.precio)})`));
-    } else llenar(opcionTarifa, );
+      llenar(opcionTarifa, esAdmin()
+        ? [h('p', {}, h('strong', {}, 'La nueva habitación tiene otro precio. ¿Qué tarifa se cobra desde ahora?')),
+          h('label', { class: 'check' }, nuevaTarifa, `Tarifa de la habitación ${elegida.numero} (${soles(elegida.precio)})`),
+          h('label', { class: 'check' }, mantener, `Mantener la tarifa actual (${soles(e.tarifa_actual)})`)]
+        : h('div', { class: 'aviso-linea' }, `Desde esta noche se cobrará la tarifa de la habitación ${elegida.numero}: ${soles(elegida.precio)} por noche (antes ${soles(e.tarifa_actual)}).`));
+    } else llenar(opcionTarifa);
   }
   dibujar();
 
@@ -326,7 +351,7 @@ async function cambiarHabitacion(e) {
     alGuardar: async () => {
       if (!elegida) throw new Error('Elija la nueva habitación.');
       await api('POST', `/api/estadias/${e.id}/cambiar-habitacion`, {
-        habitacion_id: elegida.id, tarifa: nuevaTarifa.checked ? 'nueva' : 'mantener', motivo: motivo.value,
+        habitacion_id: elegida.id, tarifa: esAdmin() && mantener.checked ? 'mantener' : 'nueva', motivo: motivo.value,
       });
       aviso(`Cambio hecho: ahora en la habitación ${elegida.numero}.`);
     },

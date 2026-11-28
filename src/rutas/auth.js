@@ -51,6 +51,8 @@ module.exports = function rutasAuth(db) {
     res.json({
       usuario: req.usuario,
       hotel: conf.nombre_hotel,
+      // El admin aún no generó su código de recuperación: se le muestra una pantalla para hacerlo
+      codigo_pendiente: req.usuario.rol === 'admin' && !conf.codigo_recuperacion_hash,
       ahora: ahora(),
       reglas: { hora_checkout: conf.hora_checkout, tolerancia_minutos: conf.tolerancia_minutos, hora_madrugada: conf.hora_madrugada },
     });

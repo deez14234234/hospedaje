@@ -1,7 +1,9 @@
-# Sistema de Recepción del Hotel — Versión 1
+# Sistema de Recepción del Hotel — Versión 1.1
 
 Sistema para la recepción: tablero de habitaciones, check-in, check-out, pagos, cierre de caja, reportes y bitácora.
 Funciona **sin internet**: todo está dentro de esta carpeta.
+
+> **Novedades de la versión 1.1** (controles contra pérdidas de dinero): ver la sección [12. Controles de seguridad](#12-controles-de-seguridad-v11).
 
 ---
 
@@ -18,6 +20,7 @@ Funciona **sin internet**: todo está dentro de esta carpeta.
 9. [Problemas frecuentes](#9-problemas-frecuentes)
 10. [Reglas de cobro](#10-reglas-de-cobro)
 11. [Información técnica](#11-información-técnica)
+12. [Controles de seguridad (v1.1)](#12-controles-de-seguridad-v11)
 
 ---
 
@@ -29,8 +32,8 @@ Funciona **sin internet**: todo está dentro de esta carpeta.
 | `activar-inicio-automatico.bat` | Hace que el sistema se abra solo al prender la PC. |
 | `desactivar-inicio-automatico.bat` | Quita el inicio automático. |
 | `permitir-red.bat` | Permite que otros equipos de la red entren (se ejecuta una sola vez, como administrador). |
-| `restaurar.bat` | Restaura un respaldo (con el sistema cerrado). |
-| `restablecer-clave.bat` | Si alguien olvidó su contraseña (incluido el administrador). |
+| `restaurar.bat` | Restaura un respaldo (con el sistema cerrado). **Pide el código de recuperación.** |
+| `restablecer-clave.bat` | Si alguien olvidó su contraseña (incluido el administrador). **Pide el código de recuperación.** |
 | `datos\hotel.db` | **La base de datos** (toda la información del hotel). No la borre. |
 | `respaldos\` | Respaldos guardados en esta PC. |
 | `node\` | El programa que hace funcionar el sistema (Node.js). No hace falta instalar nada. |
@@ -63,6 +66,10 @@ Puede minimizarla, pero no la cierre.
 - Contraseña: **`admin`**
 
 El sistema le pedirá **elegir una contraseña nueva** antes de continuar. Anótela en un lugar seguro.
+
+Después le mostrará su **código de recuperación** (por ejemplo `B4HV-JSTB-KRHD-37X2`). **Se muestra una sola vez.**
+Escríbalo en un papel y guárdelo fuera de la recepción: sin él no se puede usar `restablecer-clave.bat` ni `restaurar.bat`.
+(Si ya usaba la versión 1, el código aparece en su próximo ingreso como administrador.)
 
 Luego, como administrador:
 
@@ -173,7 +180,7 @@ Restaurar significa **volver los datos a como estaban en la fecha del respaldo**
 
 1. **Cierre el sistema** (cierre la ventana negra). En los otros equipos, cierre el navegador.
 2. Si el respaldo está en un USB, conéctelo.
-3. Haga doble clic en **`restaurar.bat`**.
+3. Haga doble clic en **`restaurar.bat`** y escriba el **código de recuperación** del administrador (3 intentos; si falla, no se cambia nada y queda una alerta).
 4. Aparece la lista de respaldos (el **1** es el más reciente). Escriba el **número** y pulse Enter.
 5. Revise el resumen (cantidad de huéspedes, estadías, último check-in) y escriba **`SI`** (en mayúsculas) para confirmar.
 6. Abra el sistema con **`iniciar.bat`**.
@@ -215,7 +222,8 @@ Después la carpeta completa ya puede copiarse a la PC de recepción, que no nec
 |---|---|
 | **El navegador dice "No se puede acceder a este sitio"** | La ventana negra no está abierta. Haga doble clic en `iniciar.bat`. |
 | **Desde otro equipo no entra** | 1) Verifique que esté en el **mismo WiFi**. 2) Revise que la dirección sea la de Configuración (puede haber cambiado, ver 4.4). 3) Ejecute `permitir-red.bat` como administrador. 4) La PC de recepción no debe estar suspendida. |
-| **Olvidé la contraseña** | Si es una recepcionista: el administrador entra a **Usuarios → Restablecer contraseña**. Si es el administrador: en la PC de recepción, doble clic en **`restablecer-clave.bat`**, Enter (usuario `admin`) y use la contraseña temporal que aparece. |
+| **Olvidé la contraseña** | Si es una recepcionista: el administrador entra a **Usuarios → Restablecer contraseña**. Si es el administrador: en la PC de recepción, doble clic en **`restablecer-clave.bat`**, escriba el **código de recuperación**, Enter (usuario `admin`) y use la contraseña temporal que aparece. |
+| **Perdí el código de recuperación** | Si todavía puede entrar como administrador: **Configuración → Código de recuperación → Generar código nuevo** (pide su contraseña). Si perdió el código **y** la contraseña del admin, necesitará ayuda técnica. |
 | **"Demasiados intentos fallidos"** | Por seguridad, tras 5 contraseñas incorrectas se bloquea 5 minutos. Espere y vuelva a intentar. |
 | **Aviso rojo en Configuración → Respaldos** | El USB no estaba conectado. Conéctelo y pulse "Respaldar ahora". |
 | **La hora o la fecha están mal** | El sistema usa la hora de Windows (zona horaria de Lima). Corrija la fecha y hora de la PC: Configuración → Hora e idioma → activar "Establecer la hora automáticamente" o ajustarla a mano, zona horaria **(UTC-05:00) Bogotá, Lima, Quito**. |
@@ -230,8 +238,10 @@ Después la carpeta completa ya puede copiarse a la PC de recepción, que no nec
 - **Tolerancia:** si sale hasta las **12:30** (12:00 + 30 minutos, configurable), no se cobra la noche de ese día. Pasada la tolerancia, se cobra **una noche adicional**.
 - **Mínimo 1 noche.**
 - La **tarifa se guarda al hacer el check-in**: si el administrador cambia un precio después, no afecta a los huéspedes que ya están alojados.
-- **Cambio de habitación:** se elige si se mantiene la tarifa anterior o se usa la de la nueva habitación (desde esa noche).
-- **Ajuste del monto** en el check-out (descuento o recargo): exige escribir el motivo y queda en la bitácora.
+- **Cambio de habitación:** desde esa noche se cobra la tarifa de la nueva habitación. Solo el administrador puede decidir mantener la tarifa anterior.
+- **Ajuste del monto** en el check-out: exige escribir el motivo y queda en la bitácora.
+  - **Subir** el total (por ejemplo, un consumo no registrado): la recepcionista puede hacerlo.
+  - **Bajar** el total (descuento): necesita que el **administrador escriba su usuario y contraseña** en esa misma pantalla. Queda registrado quién autorizó y se crea una alerta.
 - **Ingresos y caja** cuentan el dinero el día en que se cobró. Las devoluciones se restan.
 
 ---
@@ -247,7 +257,11 @@ Después la carpeta completa ya puede copiarse a la PC de recepción, que no nec
 - **Respaldos:** `VACUUM INTO` (copia consistente con el sistema en uso) + verificación `quick_check`.
 - **Pruebas automáticas:** en la carpeta del sistema, abrir una terminal y ejecutar:
   ```
-  node\node.exe --test pruebas/
+  npm test
+  ```
+  (equivale a `node --test "pruebas/**/*.test.js"`; funciona en Node 22 y Node 24). Con el Node incluido:
+  ```
+  node\node.exe --test "pruebas/**/*.test.js"
   ```
   Incluyen el cálculo de noches y montos, check-in/check-out, caja, reportes, Excel y respaldos.
 - **Prueba en navegador (opcional):** `herramientas\prueba-navegador.mjs` recorre el sistema en Microsoft Edge sin ventana (ver comentarios dentro del archivo).
@@ -258,3 +272,44 @@ Después la carpeta completa ya puede copiarse a la PC de recepción, que no nec
   - `pruebas\` — pruebas automáticas.
   - `herramientas\` — restaurar, restablecer contraseña.
 - **Actualizar el sistema:** hacer un respaldo, cerrar el sistema, reemplazar las carpetas `src`, `public` (y `node_modules` si cambió) y abrir de nuevo. La base de datos se actualiza sola al arrancar (migraciones).
+
+
+---
+
+## 12. Controles de seguridad (v1.1)
+
+Estos controles ayudan a evitar pérdidas de dinero en la recepción y a detectar cosas raras.
+
+### 12.1 Descuentos solo con autorización del administrador
+En el check-out, si se marca **"Ajustar el monto"** y el total **baja**, aparece un recuadro naranja: el administrador debe escribir **su usuario y su contraseña** ahí mismo. Sin eso, el check-out no se puede confirmar.
+- Queda en la bitácora con el nombre de quien autorizó, y se crea una **alerta**.
+- Subir el total no necesita autorización (solo el motivo).
+- Si el administrador hace el check-out con su propio usuario, no se le vuelve a pedir la clave.
+
+### 12.2 Mantenimiento solo lo decide el administrador
+- La recepcionista **no puede** poner ni quitar "Mantenimiento". Tiene el botón **"🔧 Solicitar mantenimiento"** (en la habitación libre o, si está ocupada, en la ficha del huésped: "Reportar un problema").
+- El administrador ve las solicitudes arriba del **Tablero** y las **aprueba** (la habitación pasa a mantenimiento) o las **rechaza**.
+- La habitación con una solicitud pendiente muestra la etiqueta **"🔧 Solicitado"**.
+
+### 12.3 Código de recuperación
+- Se muestra **una sola vez** al administrador. Anótelo en papel y guárdelo fuera de la recepción.
+- Sin el código, `restablecer-clave.bat` y `restaurar.bat` **no hacen nada**. Tras 3 intentos fallidos se cierran y se crea una alerta.
+- Cada uso del código queda como alerta.
+- Para cambiarlo: **Configuración → Código de recuperación → Generar código nuevo** (pide la contraseña del administrador). El anterior deja de funcionar.
+
+### 12.4 Caja solo de ingresos
+La recepcionista **no puede sacar dinero** de la caja en el sistema: no existen gastos ni retiros. Lo único que resta son las **devoluciones a huéspedes** en el check-out (cuando pagaron de más).
+
+### 12.5 Alertas
+El sistema guarda automáticamente como alerta:
+- descuentos (gravedad alta) y recargos en el check-out,
+- check-outs hechos 1 día o más antes de la salida prevista,
+- anulaciones de check-in y de pagos,
+- cierres de caja con diferencia (si falta dinero: gravedad alta),
+- contraseñas restablecidas, uso del código de recuperación o intentos fallidos,
+- solicitudes de mantenimiento.
+
+(El panel para ver y revisar las alertas llega en una próxima fase de la versión 1.1.)
+
+### 12.6 Respaldo antes de cada actualización
+Cada vez que una versión nueva necesita cambiar la estructura de la base de datos, el sistema guarda antes una copia completa en `datos\antes-de-actualizar_vN_FECHA.db` (se guardan las últimas 10).
